@@ -17,37 +17,8 @@ function taskRow(t){
 }
 function employeeCard(e){const assigned=e.assigned_count||0;const tasks=e.assigned_tasks||[];return `<article class="employee-card"><div class="employee-top"><div class="employee-avatar" style="--avatar:${e.color}">${esc(e.initials)}</div><span class="employee-status ${esc(e.availability||'available')}"><i></i> ${esc(e.availability||'available')}</span></div><h3>${esc(e.name)}</h3><div class="employee-specialty">${esc(e.specialty)}</div><p>${esc(e.description)}</p><div class="employee-capability"><strong>Responsibility</strong><span>${esc(e.responsibility||e.specialty)}</span><strong>Tools</strong><span>${esc((e.tools||[]).join(' · '))}</span></div>${tasks.length?`<div class="employee-assigned"><strong>Current assignments</strong>${tasks.map(t=>`<div>${esc(t.title)} <small>${esc(t.status)}</small></div>`).join('')}</div>`:''}<div class="employee-footer"><span>⌁ ${assigned} assigned</span><span>${e.completed_count||0} done · ${e.failed_count||0} failed</span></div></article>`}
 function shell(title,kicker,body){return `<div class="page-heading"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1></div><div class="date-label">${new Date().toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})}</div></div>${body}`}
-function managerIllustration(){return `<svg viewBox="0 0 420 500" role="img" aria-labelledby="manager-art-title manager-art-desc" xmlns="http://www.w3.org/2000/svg">
- <title id="manager-art-title">Illustration of the TaskFlore AI Manager</title><desc id="manager-art-desc">A friendly, professional holographic team manager in a luminous blue blazer.</desc>
- <defs>
-  <linearGradient id="tf-jacket" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#71eaff"/><stop offset=".48" stop-color="#427dff"/><stop offset="1" stop-color="#7248e8"/></linearGradient>
-  <linearGradient id="tf-jacket-shadow" x1="0" y1="0" x2="0.9" y2="1"><stop stop-color="#17275f"/><stop offset="1" stop-color="#11133e"/></linearGradient>
-  <linearGradient id="tf-face" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe0d4"/><stop offset="1" stop-color="#d99bb3"/></linearGradient>
-  <linearGradient id="tf-hair" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#171b50"/><stop offset=".5" stop-color="#3e4db4"/><stop offset="1" stop-color="#15163d"/></linearGradient>
-  <linearGradient id="tf-shirt" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f4eaff"/><stop offset="1" stop-color="#b9aaff"/></linearGradient>
-  <filter id="tf-soft-glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="12"/></filter>
- </defs>
- <ellipse cx="213" cy="447" rx="135" ry="24" fill="#21bfff" opacity=".25" filter="url(#tf-soft-glow)"/>
- <path d="M69 466c6-91 31-138 93-158h104c64 20 86 67 92 158H69Z" fill="url(#tf-jacket-shadow)" stroke="#628eff" stroke-opacity=".75" stroke-width="3"/>
- <path d="m162 308 48 35 48-35 37 17-45 141H159l-43-141 46-17Z" fill="url(#tf-jacket)"/>
- <path d="m173 316 37 27-28 48-26-65 17-10Zm75 0-38 27 28 48 27-65-17-10Z" fill="url(#tf-shirt)"/>
- <path d="m123 352 38 14 26 100h-28l-36-114Zm180 0-38 14-26 100h28l36-114Z" fill="#152052" opacity=".8"/>
- <path d="M182 274h62v54c-15 21-47 20-62 0v-54Z" fill="url(#tf-face)"/>
- <path d="M146 182c-8-61 19-104 67-105 48-1 76 32 68 103l-8 47c-7 42-35 71-64 71-31 0-59-31-65-72l2-44Z" fill="url(#tf-face)" stroke="#ffdbed" stroke-opacity=".5" stroke-width="2"/>
- <path d="M143 188c-8-56 3-101 45-119 39-17 85-3 101 37 8 20 9 43 4 64-16-10-27-25-32-43-25 27-66 41-112 42l-6 19Z" fill="url(#tf-hair)" stroke="#8189ff" stroke-width="3"/>
- <path d="M146 142c10-68 42-99 87-93 34 5 54 28 59 62-22-25-44-34-66-34-25 28-51 43-80 48Z" fill="#29347e"/>
- <path d="M151 157c-9 42-5 91 15 119-32-13-47-44-45-87 1-24 12-43 30-54Zm133-4c11 32 12 78-7 112 30-13 43-42 41-78-1-24-10-43-25-56l-9 22Z" fill="#242963" stroke="#626cff" stroke-width="2"/>
- <path d="M174 183c8-7 18-8 27-3m31 0c9-5 19-4 27 3" fill="none" stroke="#493c72" stroke-width="4" stroke-linecap="round"/>
- <ellipse class="tf-blink-eye" cx="189" cy="197" rx="5" ry="7" fill="#26345c"/><ellipse class="tf-blink-eye" cx="244" cy="197" rx="5" ry="7" fill="#26345c"/>
- <circle cx="191" cy="195" r="1.7" fill="white"/><circle cx="246" cy="195" r="1.7" fill="white"/>
- <path d="M213 198c-2 11-7 22-4 25 3 3 8 3 12 1" fill="none" stroke="#bf8291" stroke-width="2" stroke-linecap="round"/>
- <path class="tf-mouth" d="M194 239c11 12 26 12 38 0" fill="none" stroke="#a34f76" stroke-width="3" stroke-linecap="round"/>
- <path d="M203 242c7 3 14 3 21 0" fill="none" stroke="#fff0f4" stroke-width="2" stroke-linecap="round"/>
- <circle cx="170" cy="218" r="9" fill="#f28da7" opacity=".19"/><circle cx="257" cy="218" r="9" fill="#f28da7" opacity=".19"/>
- <path d="m210 343 12 17-11 25-12-25 11-17Z" fill="#fff" opacity=".94"/><path d="m210 347 8 12-8 18-8-18 8-12Z" fill="#8c73ff"/>
- <path d="M168 354 139 373m112-19 29 19" stroke="#82eaff" stroke-width="2" opacity=".9"/>
- <path d="M89 450h243" stroke="#63dcff" stroke-width="2" opacity=".7"/>
-</svg>`}
+function managerIllustration(){return '<div class="tf-avatar3d" data-tf-avatar role="img" aria-label="Animated three-dimensional TaskFlore AI Manager"><span class="tf-avatar-loading">✿</span></div>'}
+
 function homePage(){
  const active=state.tasks.filter(t=>['queued','running','blocked','awaiting_approval','awaiting_review','waiting_model'].includes(t.status));
  const completed=state.tasks.filter(t=>t.status==='completed');
