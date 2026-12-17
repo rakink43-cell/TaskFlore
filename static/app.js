@@ -18,9 +18,7 @@ function taskRow(t){
 }
 function employeeCard(e){const assigned=e.assigned_count||0;const tasks=e.assigned_tasks||[];return `<article class="employee-card"><div class="employee-top"><div class="employee-avatar" style="--avatar:${e.color}">${esc(e.initials)}</div><span class="employee-status ${esc(e.availability||'available')}"><i></i> ${esc(e.availability||'available')}</span></div><h3>${esc(e.name)}</h3><div class="employee-specialty">${esc(e.specialty)}</div><p>${esc(e.description)}</p><div class="employee-capability"><strong>Responsibility</strong><span>${esc(e.responsibility||e.specialty)}</span><strong>Tools</strong><span>${esc((e.tools||[]).join(' · '))}</span></div>${tasks.length?`<div class="employee-assigned"><strong>Current assignments</strong>${tasks.map(t=>`<div>${esc(t.title)} <small>${esc(t.status)}</small></div>`).join('')}</div>`:''}<div class="employee-footer"><span>⌁ ${assigned} assigned</span><span>${e.completed_count||0} done · ${e.failed_count||0} failed</span></div></article>`}
 function shell(title,kicker,body){return `<div class="page-heading"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1></div><div class="date-label">${new Date().toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})}</div></div>${body}`}
-let managerImagePromise;
-function managerIllustration(){return '<div class="tf-avatar3d tf-avatar-image" role="img" aria-label="TaskFlore holographic AI Manager"><img class="tf-avatar-reference" data-tf-avatar-image alt="TaskFlore holographic AI Manager" loading="eager"></div>'}
-function hydrateManagerImages(){if(!managerImagePromise)managerImagePromise=fetch('/assets/taskflore-ai-manager.webp.b64').then(r=>{if(!r.ok)throw new Error('AI Manager image asset unavailable');return r.text()}).then(data=>'data:image/webp;base64,'+data.trim());document.querySelectorAll('[data-tf-avatar-image]').forEach(img=>{if(img.dataset.loaded==='1')return;img.dataset.loaded='1';managerImagePromise.then(src=>{if(img.isConnected)img.src=src}).catch(()=>{img.alt='AI Manager image could not be loaded';img.dataset.loaded='0'})})}
+function managerIllustration(){return '<div class="tf-avatar3d" data-tf-avatar role="img" aria-label="Animated three-dimensional TaskFlore holographic AI Manager"><span class="tf-avatar-loading" aria-hidden="true">✦</span></div>'}
 
 function homePage(){
  const active=state.tasks.filter(t=>['queued','running','blocked','awaiting_approval','awaiting_review','waiting_model'].includes(t.status));
@@ -216,7 +214,7 @@ function render(){
  $('#logout-button').hidden=false;$('#crumb-page').textContent=labels[state.page]||'Home';
  $$('.nav-item[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===state.page));
  content.innerHTML=state.page==='home'?homePage():state.page==='office'?myOfficePage():state.page==='reports'?reportsPage():state.page==='meeting'?meetingPage():state.page==='tasks'?tasksPage():state.page==='employees'?employeesPage():state.page==='settings'?settingsPage():unavailablePage(state.page);
- hydrateManagerImages();
+ // The Three.js module observes inserted [data-tf-avatar] hosts.
  const refreshedFocus=focusId?document.getElementById(focusId):null;
  if(refreshedFocus){refreshedFocus.focus({preventScroll:true});if(selection&&typeof refreshedFocus.setSelectionRange==='function'){try{refreshedFocus.setSelectionRange(...selection)}catch{}}}
 }
