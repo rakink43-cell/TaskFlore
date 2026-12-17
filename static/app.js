@@ -31,14 +31,14 @@ function homePage(){
  const workerReady=Boolean(state.status?.execution_health?.thread_alive);
  const providerState=ai.model_available?'Ready':ai.reachable?'Needs model':'Offline';
  return `<div class="tf-home">
-  <header class="tf-home-nav"><a class="tf-home-brand" href="#home"><span class="tf-home-flower">✿</span><span><b>TaskFlore</b><small>Your Autonomous AI Workforce</small></span></a><nav aria-label="Homepage navigation"><button class="is-active" data-page="home">⌂ <span>Home</span></button><button data-page="office">▦ <span>Dashboard</span></button><button data-page="employees">♧ <span>AI Team</span></button><button data-page="reports">▥ <span>Reports</span></button><button data-page="settings">⚙ <span>Settings</span></button></nav><div class="tf-home-nav-status"><i></i> System Online <span class="tf-home-user">RK</span></div></header>
+  <header class="tf-home-nav"><a class="tf-home-brand" href="#home"><span class="tf-home-flower">✿</span><span><b>TaskFlore</b><small>Your Autonomous AI Workforce</small></span></a><nav aria-label="Homepage navigation"><button class="is-active" data-page="home">⌂ <span>Home</span></button><button data-page="office">▦ <span>My Office</span></button><button data-page="meeting">◉ <span>Meeting Room</span></button><button data-page="employees">♧ <span>AI Team</span></button><button data-page="reports">▥ <span>Reports</span></button><button data-page="settings">⚙ <span>Settings</span></button></nav><div class="tf-home-nav-status"><i></i> System Online <span class="tf-home-user">RK</span></div></header>
   <section class="tf-hero" aria-labelledby="home-title">
    <div class="tf-hero-copy">
     <div class="tf-eyebrow"><span class="tf-spark">✦</span> YOUR PRIVATE AI OFFICE</div>
     <h1 id="home-title">Your Autonomous<br><span>AI Workforce</span></h1>
     <p class="tf-hero-lede">Bring your digital work together. TaskFlore turns clear goals into coordinated work across your AI team—with progress you can follow and control.</p>
     <div class="tf-hero-actions">
-     <a class="tf-button tf-button-primary" href="#office-command"><span class="tf-button-icon">↗</span> Enter Your Office <span aria-hidden="true">→</span></a>
+     <button class="tf-button tf-button-primary" type="button" data-page="office"><span class="tf-button-icon">↗</span> Enter Your Office <span aria-hidden="true">→</span></button>
      <button class="tf-button tf-button-ghost" type="button" data-page="office"><span class="tf-play-icon" aria-hidden="true">▶</span> Meet Your AI Team</button>
     </div>
     <div class="tf-trust-row"><span><i class="tf-check">✓</i> Approval-first work</span><span><i class="tf-check">✓</i> Private, local-first queue</span></div>
