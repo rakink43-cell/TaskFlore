@@ -436,3 +436,16 @@
 @media(max-width:820px){.tf-home .tf-hero{grid-template-columns:1fr;gap:12px}.tf-home .tf-manager-stage{min-height:590px}.tf-home .tf-manager-art{width:min(58%,360px)}.tf-hud-status,.tf-hud-tasks{left:12px}.tf-hud-activity,.tf-hud-meetings{right:12px}}
 @media(max-width:560px){.tf-home .tf-manager-stage{min-height:540px}.tf-hud-card{width:44%;padding:9px;border-radius:11px}.tf-hud-card header{font-size:7px;margin-bottom:8px}.tf-hud-status{top:78px;left:8px}.tf-hud-activity{top:78px;right:8px}.tf-hud-tasks{left:8px;bottom:24px}.tf-hud-meetings{right:8px;bottom:24px}.tf-hud-status-main strong{font-size:26px}.tf-hud-status li{font-size:7px}.tf-hud-task-row b,.tf-hud-meeting-body b{font-size:8px}.tf-hud-task-row small,.tf-hud-meeting-body small,.tf-hud-activity-foot small{font-size:7px}.tf-home .tf-manager-art{width:60%;bottom:80px}.tf-hud-chart{height:48px}.tf-hud-activity-foot b{font-size:13px}}
 @media(prefers-reduced-motion:reduce){.tf-hud-card{animation:none}.tf-home .tf-manager-art{animation:none}}
+
+/* Single procedural 3D holographic Project Manager (replaces duplicated raster avatar) */
+.tf-home .tf-manager-art{width:min(62%,455px);height:auto;bottom:0;left:51%;z-index:2;filter:drop-shadow(0 0 28px rgba(31,164,255,.48)) drop-shadow(0 0 46px rgba(106,68,255,.24))}
+.tf-home .tf-manager-art .tf-avatar3d{width:100%;height:490px;min-height:490px;aspect-ratio:auto;background:transparent}
+.tf-home .tf-manager-art .tf-avatar3d canvas{width:100%;height:100%;display:block}
+.tf-home .tf-manager-art .tf-avatar-loading{font-size:34px}
+.tf-home .tf-manager-stage:after{content:"";position:absolute;z-index:1;left:50%;bottom:13px;width:min(72%,470px);height:48px;transform:translateX(-50%) perspective(110px) rotateX(48deg);border:2px solid rgba(58,213,255,.9);border-radius:50%;background:radial-gradient(ellipse,rgba(38,196,255,.26),rgba(48,72,255,.12) 45%,transparent 72%);box-shadow:0 0 16px #2bbfff,0 0 38px #286aff99,inset 0 0 22px #804cff55;pointer-events:none}
+.tf-home .tf-manager-stage .tf-orbit{z-index:0}
+.tf-home .tf-manager-stage .tf-hud-card{z-index:6}
+.tf-home .tf-manager-stage .tf-manager-bubble,.tf-home .tf-manager-stage .tf-manager-role,.tf-home .tf-manager-stage .tf-manager-caption,.tf-home .tf-manager-stage .tf-stage-status{z-index:6}
+@media(max-width:820px){.tf-home .tf-manager-art{width:min(62%,390px);height:auto;bottom:35px}.tf-home .tf-manager-art .tf-avatar3d{height:430px;min-height:430px}}
+@media(max-width:560px){.tf-home .tf-manager-art{width:66%;bottom:85px}.tf-home .tf-manager-art .tf-avatar3d{height:360px;min-height:360px}}
+@media(prefers-reduced-motion:reduce){.tf-home .tf-manager-art{animation:none}}
