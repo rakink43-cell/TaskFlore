@@ -109,7 +109,7 @@ function makeAvatar(host){
  // tailored trousers and full-length legs — one complete standing character
  const trousers=new THREE.MeshPhysicalMaterial({color:0x101b45,metalness:.24,roughness:.32,clearcoat:.42,emissive:0x071c55,emissiveIntensity:.28});
  const trouserEdge=new THREE.MeshBasicMaterial({color:0x36cfff,transparent:true,opacity:.72});
- avatar.add(roundedBox(1.52,.72,.7,.22,.18,0,-.28,.01));
+ avatar.add(roundedBox(1.52,.72,.7,.22,trousers,0,-.28,.01));
  for(const side of [-1,1]){
   const hipX=side*.39;
   capsule(avatar,trousers,[hipX,-.42,.02],[side*.43,-1.28,.03],.285,24);
