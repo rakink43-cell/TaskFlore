@@ -59,6 +59,42 @@ class ApiTest(unittest.TestCase):
         with opener.open(req, timeout=5) as response:
             return response.status, json.loads(response.read())
 
+    def test_tool_catalog_is_authenticated_and_model_execution_policy_is_explicit(self):
+        status, payload = self.call("/api/tools")
+        self.assertEqual(status, 200)
+        self.assertIn("Application-controlled only", payload["execution_policy"])
+        entry = next(item for item in payload["items"] if item["id"] == "task.status")
+        self.assertEqual(entry["risk"], "read")
+        self.assertFalse(entry["approval_required"])
+        self.assertEqual(entry["employees"], ["pm"])
+        _, task = self.call("/api/tasks", "POST", {"prompt":"Only expose this task status", "task_type":"general"})
+        result = app.TOOLS.invoke("task.status", "pm", {"task_id":task["id"]}, context={"task_id":task["id"]})
+        self.assertEqual(result["id"], task["id"])
+        with self.assertRaises(app.tool_registry.ToolDenied):
+            app.TOOLS.invoke("task.status", "pm", {"task_id":task["id"]}, context={"task_id":"different-task"})
+        try:
+            self.call("/api/tools", authenticated=False)
+        except Exception as exc:
+            self.assertIn("HTTP Error 401", str(exc))
+        else:
+            self.fail("tool catalog must require authentication")
+
+    def test_brain_injects_authorized_manual_memory_and_logs_provenance(self):
+        _, task = self.call("/api/tasks", "POST", {"prompt":"Recall task context", "task_type":"general"})
+        status, memory = self.call("/api/memory", "POST", {
+            "category":"task_context", "title":"Task note", "content":"Keep the summary concise.",
+            "context_type":"task", "context_id":task["id"], "tags":[]})
+        self.assertEqual(status, 201)
+        row = app.brain_core.BrainRequest(task["id"], task["prompt"], "general", "pm")
+        with patch.object(app, "model_chat", return_value="A concise answer.") as infer:
+            result = app.generate(task["prompt"], "Project Manager", request=row)
+        self.assertEqual(result, "A concise answer.")
+        sent = infer.call_args.args[0]
+        self.assertIn(memory["content"], sent[-1]["content"])
+        with app.connect() as db:
+            messages = [item["message"] for item in db.execute("SELECT message FROM task_logs WHERE task_id=?", (task["id"],))]
+        self.assertTrue(any(memory["id"] in message and "manual-memory" in message for message in messages))
+
     def test_authentication_protects_api_and_logout_invalidates_session(self):
         self.assertIn("HttpOnly", self.auth_cookie)
         self.assertIn("SameSite=Strict", self.auth_cookie)
