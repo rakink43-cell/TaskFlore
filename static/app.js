@@ -53,6 +53,7 @@ function homePage(){
 ${managerIllustration()}
     </div>
     <div class="tf-manager-caption"><span class="tf-caption-avatar">${esc(manager.initials||'PM')}</span><span><b>${esc(manager.name)}</b><small>Planning · coordination · review</small></span><span class="tf-caption-live" aria-hidden="true"></span></div>
+    <div class="tf-manager-role"><span>✦</span><div><b>Project Manager</b><small>AI Assistant</small></div></div>
     <div class="tf-stage-status"><span class="tf-live-dot"></span><span><b>${workerReady?'Worker active':'Local office'}</b><small>${workerReady?'Queue worker is running':'Task history stays on this server'}</small></span></div>
    </div>
   </section>
