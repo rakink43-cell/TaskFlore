@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -101,6 +102,26 @@ class ApiTest(unittest.TestCase):
         self.call("/api/auth/login", "POST", {"username": "admin", "password": "test-passphrase-long-enough"})
         self.assertTrue(self.call("/api/auth/status")[1]["authenticated"])
 
+    def test_origin_validation_requires_matching_scheme_host_and_port(self):
+        handler = object.__new__(app.Handler)
+        handler.server = SimpleNamespace(is_tls=False)
+        handler.headers = {"Origin": "http://taskflore.example:8000", "Host": "taskflore.example:8000"}
+        with patch.object(app, "TRUSTED_PROXY", False):
+            self.assertTrue(app.auth_origin_ok(handler))
+            handler.headers["Origin"] = "https://taskflore.example:8000"
+            self.assertFalse(app.auth_origin_ok(handler))
+            handler.headers["Origin"] = "http://taskflore.example:8001"
+            self.assertFalse(app.auth_origin_ok(handler))
+            handler.server.is_tls = True
+            handler.headers["Origin"] = "https://taskflore.example:8000"
+            self.assertTrue(app.auth_origin_ok(handler))
+            handler.headers["Origin"] = "http://taskflore.example:8000"
+            self.assertFalse(app.auth_origin_ok(handler))
+        with patch.object(app, "TRUSTED_PROXY", True):
+            handler.server.is_tls = False
+            handler.headers["Origin"] = "https://taskflore.example:8000"
+            self.assertTrue(app.auth_origin_ok(handler))
+
     def test_listener_refuses_plain_network_bind_and_accepts_loopback_or_tls_proxy(self):
         with patch.object(app, "HOST", "0.0.0.0"), patch.object(app, "TLS_CERT", ""), patch.object(app, "TLS_KEY", ""), patch.object(app, "TRUSTED_PROXY", False):
             with self.assertRaisesRegex(RuntimeError, "without HTTPS"):
@@ -181,11 +202,58 @@ class ApiTest(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=2)
 
+    def test_legacy_database_migrations_preserve_rows_and_are_idempotent(self):
+        original_db = app.DB_PATH
+        with tempfile.TemporaryDirectory() as directory:
+            legacy_db = Path(directory) / "legacy.sqlite3"
+            with sqlite3.connect(legacy_db) as db:
+                db.execute("""CREATE TABLE tasks (
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL, prompt TEXT NOT NULL, employee TEXT NOT NULL,
+                    status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    result TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', requires_approval INTEGER NOT NULL DEFAULT 0
+                )""")
+                db.execute("INSERT INTO tasks(id,title,prompt,employee,status,created_at,updated_at,result) VALUES(?,?,?,?,?,?,?,?)", ("legacy-task", "Keep me", "Legacy prompt", "pm", "queued", app.now(), app.now(), "existing result"))
+                db.execute("""CREATE TABLE automation_runs (
+                    id TEXT PRIMARY KEY, automation_id TEXT NOT NULL, owner_id INTEGER NOT NULL,
+                    scheduled_for TEXT NOT NULL, task_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'queued',
+                    error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+                    UNIQUE(automation_id,scheduled_for)
+                )""")
+                db.execute("INSERT INTO automation_runs(id,automation_id,owner_id,scheduled_for,task_id,status,created_at) VALUES(?,?,?,?,?,?,?)", ("legacy-run", "legacy-automation", 1, app.now(), "legacy-task", "completed", app.now()))
+            try:
+                app.DB_PATH = legacy_db
+                app.init_db()
+                app.init_db()
+                with app.connect() as db:
+                    task = db.execute("SELECT * FROM tasks WHERE id='legacy-task'").fetchone()
+                    task_columns = {row[1] for row in db.execute("PRAGMA table_info(tasks)")}
+                    run_columns = {row[1] for row in db.execute("PRAGMA table_info(automation_runs)")}
+                    legacy_run = db.execute("SELECT status,task_id,attempt FROM automation_runs WHERE id='legacy-run'").fetchone()
+                    self.assertEqual(task["title"], "Keep me")
+                    self.assertEqual(task["result"], "existing result")
+                    self.assertEqual(task["task_type"], "general")
+                    self.assertEqual(task["project_id"], "")
+                    self.assertTrue({"workflow_id", "condition_json", "automation_run_id"}.issubset(task_columns))
+                    self.assertIn("attempt", run_columns)
+                    self.assertEqual(tuple(legacy_run), ("completed", "legacy-task", 1))
+            finally:
+                app.DB_PATH = original_db
+
     def test_health_and_static_shell(self):
         self.assertEqual(self.call("/api/health")[1], {"ok": True})
         with urlopen(self.base + "/", timeout=3) as response:
             self.assertIn("text/html", response.headers["Content-Type"])
             self.assertIn(b"TaskFlore", response.read())
+            self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+            self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
+            self.assertNotIn("frame-ancestors", response.headers["Content-Security-Policy"])
+            policy = response.headers["Content-Security-Policy"]
+            self.assertIn("https://cdn.jsdelivr.net", policy)
+            self.assertIn("https://unpkg.com", policy)
+            self.assertIn("style-src 'self' 'unsafe-inline'", policy)
+            self.assertIn("img-src 'self' data: blob:", policy)
+        with urlopen(self.base + "/api/health", timeout=3) as response:
+            self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
 
     def test_task_is_persisted_and_can_be_cancelled(self):
         _, task = self.call("/api/tasks", "POST", {"prompt": "Build a small Python API"})
@@ -194,6 +262,70 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(len(self.call("/api/tasks")[1]), 1)
         _, changed = self.call(f"/api/tasks/{task['id']}", "PATCH", {"action": "cancel"})
         self.assertEqual(changed["status"], "cancelled")
+
+    def test_running_task_cancellation_discards_late_model_result(self):
+        _, task = self.call("/api/tasks", "POST", {"prompt": "Draft a short neutral reply", "task_type": "manager_chat"})
+        with app.connect() as db:
+            db.execute("UPDATE tasks SET status='running' WHERE id=?", (task["id"],))
+            row = db.execute("SELECT * FROM tasks WHERE id=?", (task["id"],)).fetchone()
+        cancel_event = app.register_task_cancel_event(task["id"])
+        model_started, release_model = threading.Event(), threading.Event()
+        calls, errors = [], []
+
+        def blocked_model(messages, json_mode=False):
+            calls.append(messages)
+            model_started.set()
+            if not release_model.wait(5):
+                raise TimeoutError("test did not release the model call")
+            return "A late response that must be discarded."
+
+        def process():
+            try:
+                app.Worker().process_row(row)
+            except Exception as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=process)
+        try:
+            with patch.object(app, "model_chat", side_effect=blocked_model):
+                thread.start()
+                self.assertTrue(model_started.wait(3), "worker did not reach its model call")
+                _, cancelled = self.call(f"/api/tasks/{task['id']}", "PATCH", {"action": "cancel"})
+                self.assertEqual(cancelled["status"], "cancelled")
+                self.assertTrue(cancel_event.is_set())
+                release_model.set()
+                thread.join(timeout=3)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(len(calls), 1, "cancelled work must not proceed into its review call")
+            self.assertEqual(len(errors), 1)
+            self.assertIsInstance(errors[0], app.TaskCancelled)
+            final = next(item for item in self.call("/api/tasks")[1] if item["id"] == task["id"])
+            self.assertEqual(final["status"], "cancelled")
+            self.assertEqual(final["result"], "")
+            self.assertFalse(app.set_task(task["id"], "completed", result="late overwrite"))
+        finally:
+            release_model.set()
+            if thread.is_alive():
+                thread.join(timeout=3)
+            app.clear_task_cancel_event(task["id"])
+
+    def test_workflow_cancel_signals_running_child_and_cancels_all_active_children(self):
+        _, parent = self.call("/api/tasks", "POST", {"prompt": "Coordinate a small team plan", "task_type": "workflow"})
+        child_id = "cancel-running-child"
+        with app.connect() as db:
+            db.execute("UPDATE tasks SET status='running' WHERE id=?", (parent["id"],))
+            db.execute("INSERT INTO tasks(id,title,prompt,employee,status,created_at,updated_at,task_type,parent_id,sequence) VALUES(?,?,?,?,?,?,?,?,?,?)", (child_id, "Running child", "Draft a short note", "designer", "running", app.now(), app.now(), "general", parent["id"], 0))
+            db.execute("INSERT INTO tasks(id,title,prompt,employee,status,created_at,updated_at,task_type,parent_id,sequence) VALUES(?,?,?,?,?,?,?,?,?,?)", ("queued-cancel-child", "Queued child", "Prepare a short note", "research", "queued", app.now(), app.now(), "general", parent["id"], 1))
+        event = app.register_task_cancel_event(child_id)
+        try:
+            _, cancelled = self.call(f"/api/tasks/{parent['id']}", "PATCH", {"action": "cancel"})
+            self.assertEqual(cancelled["status"], "cancelled")
+            self.assertTrue(event.is_set())
+            with app.connect() as db:
+                states = {row["id"]: row["status"] for row in db.execute("SELECT id,status FROM tasks WHERE parent_id=?", (parent["id"],))}
+            self.assertEqual(states, {child_id: "cancelled", "queued-cancel-child": "cancelled"})
+        finally:
+            app.clear_task_cancel_event(child_id)
 
     def test_manager_chat_is_persisted_and_always_routes_to_project_manager(self):
         _, task = self.call("/api/tasks", "POST", {"prompt": "What work is waiting for my review?", "task_type": "manager_chat"})
@@ -359,7 +491,11 @@ class ApiTest(unittest.TestCase):
                 seed_script = """import app
 app.init_db()
 with app.connect() as db:
-    db.execute("INSERT INTO tasks(id,title,prompt,employee,status,created_at,updated_at,task_type,phase) VALUES(?,?,?,?,?,?,?,?,?)", ("restart-task","Restart recovery","Return a short result","pm","running",app.now(),app.now(),"general","prepare"))
+    stamp = app.now()
+    db.execute("INSERT INTO tasks(id,title,prompt,employee,status,created_at,updated_at,task_type,phase) VALUES(?,?,?,?,?,?,?,?,?)", ("restart-task","Restart recovery","Return a short result","pm","running",stamp,stamp,"general","prepare"))
+    db.execute("INSERT INTO automations(id,owner_id,title,prompt,task_type,project_id,schedule_type,timezone,local_time,weekday,next_run_at,active,retry_limit,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", ("restart-automation",1,"Scheduled recovery","Prepare a short note","general","","once","UTC",stamp,-1,"",0,0,stamp,stamp))
+    db.execute("INSERT INTO tasks(id,title,prompt,employee,status,created_at,updated_at,task_type,phase,automation_run_id) VALUES(?,?,?,?,?,?,?,?,?,?)", ("scheduled-restart-task","Scheduled restart","Prepare a scheduled result","pm","running",stamp,stamp,"general","prepare","restart-run"))
+    db.execute("INSERT INTO automation_runs(id,automation_id,owner_id,scheduled_for,task_id,status,created_at) VALUES(?,?,?,?,?,'queued',?)", ("restart-run","restart-automation",1,stamp,"scheduled-restart-task",stamp))
 """
                 seeded = subprocess.run([sys.executable, "-c", seed_script], cwd=app.ROOT, env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(seeded.returncode, 0, seeded.stderr)
@@ -371,16 +507,23 @@ with app.connect() as db:
                 with opener.open(login_req, timeout=3) as response:
                     self.assertEqual(response.status, 200)
                 deadline = time.monotonic() + 5
-                recovered_task = None
+                recovered_task = scheduled_task = None
                 while time.monotonic() < deadline:
                     with opener.open(base + "/api/tasks", timeout=3) as response:
                         tasks = json.loads(response.read())
                     recovered_task = next((task for task in tasks if task["id"] == "restart-task"), None)
-                    if recovered_task and any("Recovered an interrupted job after server restart" in entry["message"] for entry in recovered_task["logs"]):
+                    scheduled_task = next((task for task in tasks if task["id"] == "scheduled-restart-task"), None)
+                    recovery_message = "Recovered an interrupted job after server restart"
+                    if all(item and any(recovery_message in entry["message"] for entry in item["logs"]) for item in (recovered_task, scheduled_task)):
                         break
                     time.sleep(0.05)
                 self.assertIsNotNone(recovered_task)
+                self.assertIsNotNone(scheduled_task)
                 self.assertTrue(any("Recovered an interrupted job after server restart" in entry["message"] for entry in recovered_task["logs"]))
+                self.assertTrue(any("Recovered an interrupted job after server restart" in entry["message"] for entry in scheduled_task["logs"]))
+                with sqlite3.connect(db_path) as db:
+                    run = db.execute("SELECT status,task_id FROM automation_runs WHERE id='restart-run'").fetchone()
+                self.assertEqual(run, ("queued", "scheduled-restart-task"))
             finally:
                 for process in processes:
                     if process.poll() is None:

@@ -1,6 +1,9 @@
 import hashlib
 import json
 import tempfile
+import threading
+import time
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -9,6 +12,32 @@ import executor
 
 
 class ExecutorTests(unittest.TestCase):
+    def test_cancel_event_terminates_owned_child_process_promptly(self):
+        cancel_event = threading.Event()
+        timer = threading.Thread(target=lambda: (time.sleep(0.2), cancel_event.set()))
+        timer.start()
+        started = time.monotonic()
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(executor.ProcessCancelled):
+                executor.run_process([sys.executable, "-c", "import time; time.sleep(20)"], Path(directory), Path(directory), timeout=30, cancel_event=cancel_event)
+        timer.join(timeout=2)
+        self.assertFalse(timer.is_alive())
+        self.assertLess(time.monotonic() - started, 4)
+
+    def test_cancelled_clone_removes_partial_task_workspace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "clone"
+
+            def cancelled_clone(*args, **kwargs):
+                workspace.mkdir()
+                (workspace / "partial.txt").write_text("partial")
+                raise executor.ProcessCancelled("cancelled")
+
+            with patch.object(executor, "run_process", side_effect=cancelled_clone):
+                with self.assertRaises(executor.ProcessCancelled):
+                    executor.clone_public_repo("https://github.com/example/project", workspace)
+            self.assertFalse(workspace.exists())
+
     def test_public_github_url_is_strictly_validated(self):
         self.assertEqual(executor.validate_github_url("https://github.com/org/project"), "https://github.com/org/project.git")
         self.assertEqual(executor.validate_github_url("https://github.com/org/project.git/"), "https://github.com/org/project.git")

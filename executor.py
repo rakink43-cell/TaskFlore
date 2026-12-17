@@ -14,11 +14,13 @@ import os
 from functools import lru_cache
 import re
 import tempfile
+import time
 try:
     import resource
 except ImportError:  # Windows has no resource module; process timeout still applies.
     resource = None
 import shutil
+import signal
 import subprocess
 import sys
 import urllib.error
@@ -65,7 +67,13 @@ def controlled_env(home: Path) -> dict[str, str]:
     }
 
 
-def run_process(argv: list[str], cwd: Path, home: Path, timeout: int = 90, output_limit: int = MAX_OUTPUT) -> subprocess.CompletedProcess:
+class ProcessCancelled(RuntimeError):
+    """Raised when a worker cancellation stops an owned child process."""
+
+
+def run_process(argv: list[str], cwd: Path, home: Path, timeout: int = 90, output_limit: int = MAX_OUTPUT, cancel_event=None) -> subprocess.CompletedProcess:
+    if cancel_event is not None and cancel_event.is_set():
+        raise ProcessCancelled("Child process was not started because its task was cancelled.")
     if not argv or not all(isinstance(arg, str) and "\x00" not in arg for arg in argv):
         raise ValueError("Invalid process arguments")
 
@@ -88,16 +96,45 @@ def run_process(argv: list[str], cwd: Path, home: Path, timeout: int = 90, outpu
         except (AttributeError, OSError, ValueError):
             pass
 
-    # Bound captured output too; subprocess.run(stdout=PIPE) can otherwise let noisy
-    # project code exhaust the service process memory before truncation is applied.
+    # Capture to a temporary file so noisy project output cannot exhaust service memory.
     with tempfile.TemporaryFile(mode="w+b") as capture:
-        result = subprocess.run(
+        started = time.monotonic()
+        process = subprocess.Popen(
             argv, cwd=cwd, env=controlled_env(home), stdin=subprocess.DEVNULL,
-            stdout=capture, stderr=subprocess.STDOUT, timeout=timeout,
-            check=False, shell=False, preexec_fn=limits if os.name == "posix" else None,
+            stdout=capture, stderr=subprocess.STDOUT, shell=False,
+            preexec_fn=limits if os.name == "posix" else None,
+            start_new_session=(os.name == "posix"),
         )
+        while process.poll() is None:
+            if cancel_event is not None and cancel_event.is_set():
+                if os.name == "posix":
+                    try: os.killpg(process.pid, signal.SIGTERM)
+                    except ProcessLookupError: pass
+                    try: process.wait(timeout=0.25)
+                    except subprocess.TimeoutExpired: pass
+                    # Also stop descendants that ignore TERM or outlive their parent.
+                    try: os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    process.wait()
+                else:
+                    process.terminate()
+                    try: process.wait(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                raise ProcessCancelled("Child process stopped because its task was cancelled.")
+            if time.monotonic() - started >= timeout:
+                if os.name == "posix":
+                    try: os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                else:
+                    process.kill()
+                process.wait()
+                raise subprocess.TimeoutExpired(argv, timeout)
+            time.sleep(0.05)
         capture.seek(0)
         raw = capture.read(output_limit + 1)
+        result = subprocess.CompletedProcess(argv, process.returncode, None)
     truncated = len(raw) > output_limit
     output = raw[:output_limit].decode("utf-8", "replace")
     if truncated:
@@ -105,7 +142,7 @@ def run_process(argv: list[str], cwd: Path, home: Path, timeout: int = 90, outpu
     return subprocess.CompletedProcess(argv, result.returncode, output)
 
 
-def clone_public_repo(url: str, workspace: Path) -> str:
+def clone_public_repo(url: str, workspace: Path, cancel_event=None) -> str:
     normalized = validate_github_url(url)
     workspace.parent.mkdir(parents=True, exist_ok=True)
     if workspace.exists():
@@ -115,7 +152,10 @@ def clone_public_repo(url: str, workspace: Path) -> str:
     home = workspace.parent / (workspace.name + ".home")
     home.mkdir(parents=True, exist_ok=True)
     try:
-        proc = run_process(["git", "clone", "--depth=1", "--no-recurse-submodules", normalized, str(workspace)], workspace.parent, home, timeout=120)
+        proc = run_process(["git", "clone", "--depth=1", "--no-recurse-submodules", normalized, str(workspace)], workspace.parent, home, timeout=120, cancel_event=cancel_event)
+    except ProcessCancelled:
+        shutil.rmtree(workspace, ignore_errors=True)
+        raise
     except subprocess.TimeoutExpired as exc:
         shutil.rmtree(workspace, ignore_errors=True)
         raise RuntimeError("Public GitHub clone timed out.") from exc
@@ -242,9 +282,11 @@ def fingerprint_proposal(root: Path, proposal: dict) -> dict:
     return updated
 
 
-def apply_proposal(root: Path, proposal: dict) -> list[str]:
+def apply_proposal(root: Path, proposal: dict, cancel_event=None) -> list[str]:
     written = []
     for entry in proposal["files"]:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ProcessCancelled("Patch application stopped because its task was cancelled.")
         target = safe_relative_path(root, entry["path"])
         target.parent.mkdir(parents=True, exist_ok=True)
         # Re-check after creating parent directories to reject pre-existing symlink paths.
@@ -373,13 +415,13 @@ def sandbox_command(argv: list[str], workspace: Path, root: Path) -> list[str]:
     return [unshare, "--user", "--map-root-user", "--mount", "--net", "--ipc", "--uts", "--pid", "--fork", "--kill-child", sys.executable, "-I", "-S", "-c", _SANDBOX_BOOTSTRAP, str(root), str(workspace), json.dumps(argv)]
 
 
-def run_isolated_process(argv: list[str], workspace: Path, timeout: int = 120) -> subprocess.CompletedProcess:
+def run_isolated_process(argv: list[str], workspace: Path, timeout: int = 120, cancel_event=None) -> subprocess.CompletedProcess:
     if not isolation_available():
         raise RuntimeError("Secure test execution is disabled: install Linux unshare support; no unsandboxed fallback is permitted.")
     with tempfile.TemporaryDirectory(prefix="taskflore-sandbox-") as temp:
         root = Path(temp) / "rootfs"
         command = sandbox_command(argv, workspace, root)
-        return run_process(command, Path(temp), Path(temp), timeout=timeout)
+        return run_process(command, Path(temp), Path(temp), timeout=timeout, cancel_event=cancel_event)
 
 
 def _walk_project_files(root: Path):
@@ -487,8 +529,10 @@ def project_test_commands(root: Path) -> list[tuple[str, list[str]]]:
     return commands
 
 
-def run_project_tests(root: Path) -> tuple[str, int | None]:
+def run_project_tests(root: Path, cancel_event=None) -> tuple[str, int | None]:
     """Static validation is safe everywhere; executing project scripts requires isolation."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise ProcessCancelled("Validation was not started because its task was cancelled.")
     syntax_output, syntax_ok = check_project_sources(root)
     if not syntax_ok:
         return syntax_output, 1
@@ -500,8 +544,12 @@ def run_project_tests(root: Path) -> tuple[str, int | None]:
         return syntax_output + f"\nExecution blocked: {labels} require a Linux user/mount/network namespace sandbox. No project code was executed.", 125
     outputs = [syntax_output]
     for label, command in commands:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ProcessCancelled("Validation stopped because its task was cancelled.")
         try:
-            result = run_isolated_process(command, root, timeout=120)
+            result = run_isolated_process(command, root, timeout=120, cancel_event=cancel_event)
+        except ProcessCancelled:
+            raise
         except (subprocess.TimeoutExpired, RuntimeError, OSError) as exc:
             return "\n".join(outputs) + f"\n{label} not run: secure sandbox failed closed: {exc}", 125
         outputs.append(label + "\n" + (result.stdout or "(no output)"))

@@ -99,6 +99,8 @@ def validate_listener_config() -> None:
     if not host_is_loopback(HOST) and not TLS_CERT and not TRUSTED_PROXY:
         raise RuntimeError("Refusing to bind TaskFlore to a network interface without HTTPS. Use loopback, configure TLS, or use a trusted TLS proxy with HOST=127.0.0.1.")
 ACTIVE_STATES = ("queued", "running", "awaiting_approval", "awaiting_review", "waiting_model", "blocked")
+_TASK_CANCEL_LOCK = threading.Lock()
+_TASK_CANCEL_EVENTS: dict[str, threading.Event] = {}
 SESSION_COOKIE = "taskflore_session"
 SESSION_HOURS = 12
 PASSWORD_ITERATIONS = 310_000
@@ -107,6 +109,12 @@ _AUTH_LOCK = threading.Lock()
 _API_ERROR_LOCK = threading.Lock()
 _API_ERROR_EVENTS: list[dict] = []
 _INSTANCE_LOCK_HANDLE = None
+SECURITY_HEADERS = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
+    ("Permissions-Policy", "camera=(), geolocation=(), payment=()"),
+    ("Content-Security-Policy", "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net https://unpkg.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"),
+)
 
 
 def acquire_instance_lock() -> bool:
@@ -301,9 +309,15 @@ def auth_state(handler) -> dict:
 def auth_origin_ok(handler) -> bool:
     origin = handler.headers.get("Origin", "")
     host = handler.headers.get("Host", "").strip().lower()
+    expected_scheme = "https" if (getattr(handler.server, "is_tls", False) or TRUSTED_PROXY) else "http"
     try:
         parts = urlsplit(origin)
-        return parts.scheme in {"http", "https"} and bool(parts.netloc) and parts.netloc.lower() == host and not parts.path and not parts.query and not parts.fragment
+        return (
+            parts.scheme.lower() == expected_scheme and bool(parts.netloc)
+            and parts.username is None and parts.password is None
+            and parts.netloc.lower() == host
+            and not parts.path and not parts.query and not parts.fragment
+        )
     except ValueError:
         return False
 
@@ -599,16 +613,53 @@ def log_event(db: sqlite3.Connection, task_id: str, message: str, level: str = "
     db.execute("DELETE FROM task_logs WHERE task_id=? AND id NOT IN (SELECT id FROM task_logs WHERE task_id=? ORDER BY id DESC LIMIT 250)", (task_id, task_id))
 
 
-def set_task(task_id: str, status: str, *, result: str | None = None, error: str | None = None) -> None:
+class TaskCancelled(RuntimeError):
+    """Cooperative stop signal for a task whose durable state is cancelled."""
+
+
+def task_cancel_event(task_id: str) -> threading.Event | None:
+    with _TASK_CANCEL_LOCK:
+        return _TASK_CANCEL_EVENTS.get(task_id)
+
+
+def register_task_cancel_event(task_id: str) -> threading.Event:
+    with _TASK_CANCEL_LOCK:
+        return _TASK_CANCEL_EVENTS.setdefault(task_id, threading.Event())
+
+
+def request_task_cancel(task_id: str) -> None:
+    event = task_cancel_event(task_id)
+    if event is not None:
+        event.set()
+
+
+def clear_task_cancel_event(task_id: str) -> None:
+    with _TASK_CANCEL_LOCK:
+        _TASK_CANCEL_EVENTS.pop(task_id, None)
+
+
+def ensure_task_active(task_id: str) -> None:
+    event = task_cancel_event(task_id)
+    if event is not None and event.is_set():
+        raise TaskCancelled("Task stopped after cancellation.")
+    with connect() as db:
+        row = db.execute("SELECT status FROM tasks WHERE id=?", (task_id,)).fetchone()
+    if not row or row["status"] not in ACTIVE_STATES:
+        raise TaskCancelled("Task is no longer active.")
+
+
+def set_task(task_id: str, status: str, *, result: str | None = None, error: str | None = None) -> bool:
     fields = ["status=?", "updated_at=?"]
     args: list[object] = [status, now()]
     if result is not None:
         fields.append("result=?"); args.append(result)
     if error is not None:
         fields.append("error=?"); args.append(error)
-    args.append(task_id)
+    placeholders = ",".join("?" for _ in ACTIVE_STATES)
+    args.extend((task_id, *ACTIVE_STATES))
     with connect() as db:
-        db.execute("UPDATE tasks SET " + ",".join(fields) + " WHERE id=?", args)
+        cursor = db.execute("UPDATE tasks SET " + ",".join(fields) + f" WHERE id=? AND status IN ({placeholders})", args)
+    return cursor.rowcount == 1
 
 
 def add_log(task_id: str, message: str, level: str = "info") -> None:
@@ -689,6 +740,7 @@ def validate_workflow_plan(raw: str) -> dict:
 
 def create_workflow(row: sqlite3.Row) -> None:
     """Plan once, then persist a bounded DAG of real specialist task records."""
+    ensure_task_active(row["id"])
     if row["workflow_id"]:
         with connect() as db:
             definition = db.execute("SELECT title FROM workflows WHERE id=?", (row["workflow_id"],)).fetchone()
@@ -707,12 +759,13 @@ def create_workflow(row: sqlite3.Row) -> None:
             {"role": "user", "content": json.dumps({"request": row["prompt"], "repository_url": row["repo_url"] or None}, ensure_ascii=False)},
         ], json_mode=True)
         plan = validate_workflow_plan(raw)
+    ensure_task_active(row["id"])
     timestamp = now()
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
         current = db.execute("SELECT status,phase FROM tasks WHERE id=?", (row["id"],)).fetchone()
-        if not current or current["phase"] != "plan":
-            return
+        if not current or current["phase"] != "plan" or current["status"] not in ACTIVE_STATES:
+            raise TaskCancelled("Workflow stopped before its plan could be persisted.")
         child_ids = [str(uuid.uuid4()) for _ in plan["tasks"]]
         for index, item in enumerate(plan["tasks"]):
             role = item["employee"]
@@ -877,6 +930,7 @@ def verify_workflow_children(children: list[dict], recoverable_failures: set[str
 
 
 def review_workflow(row: sqlite3.Row) -> None:
+    ensure_task_active(row["id"])
     with connect() as db:
         children = db.execute("SELECT * FROM tasks WHERE parent_id=? ORDER BY sequence", (row["id"],)).fetchall()
         children = [dict(child, logs=[dict(log) for log in db.execute("SELECT level,message FROM task_logs WHERE task_id=? ORDER BY id", (child["id"],))]) for child in children]
@@ -888,6 +942,7 @@ def review_workflow(row: sqlite3.Row) -> None:
         {"role": "system", "content": WORKFLOW_REVIEW_SYSTEM},
         {"role": "user", "content": json.dumps({"request": row["prompt"], "project_plan": context.get("summary", ""), "bounded_correction_round": int(row["review_round"] or 0), "all_children_pass_recorded_checks": valid, "employee_outcomes": outcomes}, ensure_ascii=False)},
     ], json_mode=True)
+    ensure_task_active(row["id"])
     try:
         decision = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -909,6 +964,9 @@ def review_workflow(row: sqlite3.Row) -> None:
     if not complete and verdict == "incomplete" and can_reassign and round_number == 0 and employee in SPECIALIST_IDS and isinstance(repair_task, str) and repair_task.strip() and len(repair_task) <= 2000:
         with connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT status FROM tasks WHERE id=?", (row["id"],)).fetchone()
+            if not current or current["status"] not in ACTIVE_STATES:
+                raise TaskCancelled("Workflow stopped before its recovery task could be created.")
             existing = db.execute("SELECT 1 FROM tasks WHERE parent_id=? AND sequence=(SELECT COALESCE(MAX(sequence),-1)+1 FROM tasks WHERE parent_id=?)", (row["id"], row["id"])).fetchone()
             if not existing:
                 prior = db.execute("SELECT id,status FROM tasks WHERE parent_id=? ORDER BY sequence", (row["id"],)).fetchall()
@@ -927,17 +985,20 @@ def review_workflow(row: sqlite3.Row) -> None:
                 log_event(db, row["id"], "Review found a specific gap; one bounded recovery round was delegated. No further reassignments will be created.")
                 return
     if complete:
-        set_task(row["id"], "completed", result=report.strip(), error="")
+        if not set_task(row["id"], "completed", result=report.strip(), error=""):
+            raise TaskCancelled("Workflow review was discarded after cancellation.")
         add_log(row["id"], "Project Manager verified all child statuses and required execution evidence before reporting completion.")
     else:
         details = "\n".join("- " + str(item)[:500] for item in gaps[:10])
         result = report.strip() + ("\n\nOutstanding gaps:\n" + details if details else "")
-        set_task(row["id"], "failed", result=result, error="Project review found incomplete or unverifiable work.")
+        if not set_task(row["id"], "failed", result=result, error="Project review found incomplete or unverifiable work."):
+            raise TaskCancelled("Workflow review was discarded after cancellation.")
         add_log(row["id"], "Workflow marked incomplete; see the review report and child execution records.", "error")
 
 
 def prepare_workflow_development(row: sqlite3.Row) -> None:
     """Generate a reviewed local project patch when a workflow has no GitHub target."""
+    ensure_task_active(row["id"])
     workspace = (WORKSPACES_ROOT / "projects" / row["parent_id"]).resolve()
     if not workspace.is_relative_to(WORKSPACES_ROOT):
         raise ValueError("Project workspace escaped the configured workspaces directory.")
@@ -949,22 +1010,28 @@ def prepare_workflow_development(row: sqlite3.Row) -> None:
         "The user must review and separately approve all file writes; do not claim that files have been written or validated."
     )
     raw = model_chat([{"role": "system", "content": system}, {"role": "user", "content": json.dumps(context, ensure_ascii=False)}], json_mode=True)
+    ensure_task_active(row["id"])
     proposal = executor.validate_proposal(raw)
     proposal = executor.fingerprint_proposal(workspace, proposal)
+    placeholders = ",".join("?" for _ in ACTIVE_STATES)
     with connect() as db:
-        db.execute("UPDATE tasks SET status='awaiting_review',workspace_path=?,proposal_json=?,result=?,error='',updated_at=? WHERE id=?",
-                   (str(workspace), json.dumps(proposal, ensure_ascii=False), proposal["summary"], now(), row["id"]))
+        cursor = db.execute(f"UPDATE tasks SET status='awaiting_review',workspace_path=?,proposal_json=?,result=?,error='',updated_at=? WHERE id=? AND status IN ({placeholders})",
+                   (str(workspace), json.dumps(proposal, ensure_ascii=False), proposal["summary"], now(), row["id"], *ACTIVE_STATES))
+        if cursor.rowcount != 1:
+            raise TaskCancelled("Development proposal was discarded after task cancellation.")
         log_event(db, row["id"], f"Developer prepared {len(proposal['files'])} local project file proposal(s). No files were written; review and approve the patch before validation.")
 
 
 def prepare_development(row: sqlite3.Row) -> None:
     task_id = row["id"]
+    ensure_task_active(task_id)
     workspace = WORKSPACES_ROOT / task_id
     if not workspace.exists():
         add_log(task_id, "Cloning public GitHub repository into a task-specific workspace.")
     else:
         add_log(task_id, "Reusing the task workspace saved before restart.")
-    message = executor.clone_public_repo(row["repo_url"], workspace)
+    message = executor.clone_public_repo(row["repo_url"], workspace, cancel_event=task_cancel_event(task_id))
+    ensure_task_active(task_id)
     add_log(task_id, message)
     files = executor.repository_context(workspace)
     if not files:
@@ -979,19 +1046,24 @@ def prepare_development(row: sqlite3.Row) -> None:
     )
     user = json.dumps({"request": row["prompt"], "shared_project_context": workflow_context(row), "repository_files": files}, ensure_ascii=False)
     raw = model_chat([{"role": "system", "content": system}, {"role": "user", "content": user}], json_mode=True)
+    ensure_task_active(task_id)
     proposal = executor.validate_proposal(raw)
     # Save file versions to detect user edits between review and application/recovery.
     proposal = executor.fingerprint_proposal(workspace, proposal)
+    placeholders = ",".join("?" for _ in ACTIVE_STATES)
     with connect() as db:
-        db.execute(
-            "UPDATE tasks SET status='awaiting_review',workspace_path=?,proposal_json=?,result=?,error='',updated_at=? WHERE id=?",
-            (str(workspace), json.dumps(proposal, ensure_ascii=False), proposal["summary"], now(), task_id),
+        cursor = db.execute(
+            f"UPDATE tasks SET status='awaiting_review',workspace_path=?,proposal_json=?,result=?,error='',updated_at=? WHERE id=? AND status IN ({placeholders})",
+            (str(workspace), json.dumps(proposal, ensure_ascii=False), proposal["summary"], now(), task_id, *ACTIVE_STATES),
         )
+        if cursor.rowcount != 1:
+            raise TaskCancelled("Development proposal was discarded after task cancellation.")
         log_event(db, task_id, f"Prepared {len(proposal['files'])} proposed file change(s). No repository files were modified. Review the proposal before applying it.")
 
 
 def apply_development(row: sqlite3.Row) -> None:
     task_id = row["id"]
+    ensure_task_active(task_id)
     workspace = Path(row["workspace_path"]).resolve()
     is_git_workspace = (workspace / ".git").is_dir()
     is_local_project = bool(row["parent_id"]) and workspace == (WORKSPACES_ROOT / "projects" / row["parent_id"]).resolve() and workspace.is_dir()
@@ -999,27 +1071,34 @@ def apply_development(row: sqlite3.Row) -> None:
         raise ValueError("The saved workspace is not a valid task-owned Git checkout or local workflow project.")
     proposal = json.loads(row["proposal_json"])
     proposal = executor.validate_proposal(json.dumps(proposal, ensure_ascii=False))
-    written = executor.apply_proposal(workspace, proposal)
+    cancel_event = task_cancel_event(task_id)
+    written = executor.apply_proposal(workspace, proposal, cancel_event=cancel_event)
+    ensure_task_active(task_id)
     add_log(task_id, "Applied approved changes in the isolated task workspace: " + ", ".join(written))
     add_log(task_id, "Running non-executing source checks, then discovered test/build commands inside the Linux namespace sandbox (network disabled, source read-only, writes disposable). If the sandbox cannot initialize, execution fails closed.", "warning")
-    test_output, return_code = executor.run_project_tests(workspace)
+    test_output, return_code = executor.run_project_tests(workspace, cancel_event=cancel_event)
+    ensure_task_active(task_id)
     level = "info" if return_code in (None, 0) else "error"
     add_log(task_id, test_output, level)
     if return_code not in (None, 0):
         result = "Approved changes were applied, but the detected test command failed. Review the execution log and workspace before retrying.\n\n" + test_output[-12000:]
-        set_task(task_id, "failed", result=result, error=f"Test command exited with status {return_code}.")
+        if not set_task(task_id, "failed", result=result, error=f"Test command exited with status {return_code}."):
+            raise TaskCancelled("Test failure was not recorded because the task was cancelled.")
         return
     if "no supported source files detected" in test_output.lower():
-        set_task(task_id, "failed", result="Approved files were written, but TaskFlore could not find a supported source parser or test/build workflow. The task is not marked complete.\n\n" + test_output, error="No supported project validation was available.")
+        if not set_task(task_id, "failed", result="Approved files were written, but TaskFlore could not find a supported source parser or test/build workflow. The task is not marked complete.\n\n" + test_output, error="No supported project validation was available."):
+            raise TaskCancelled("Validation result was discarded after task cancellation.")
         add_log(task_id, "No applicable source validation was available; refusing to mark development complete.", "error")
         return
     test_note = "Detected tests/build checks passed." if return_code == 0 else "Static checks passed; no supported test/build command was discovered, so no project code was executed."
     result = f"{proposal['summary']}\n\nApplied files: " + ", ".join(written) + f"\n\n{test_note}\nWorkspace: {workspace}"
-    set_task(task_id, "completed", result=result, error="")
+    if not set_task(task_id, "completed", result=result, error=""):
+        raise TaskCancelled("Development result was discarded after task cancellation.")
     add_log(task_id, "Development task finished. Changes remain in the task workspace; no commit, push, or deployment was performed.")
 
 
 def review_single_output(row: sqlite3.Row, output: str, evidence: dict | None = None) -> str:
+    ensure_task_active(row["id"])
     if not output.strip():
         raise ValueError("Specialist returned no deliverable to review.")
     with connect() as db:
@@ -1028,6 +1107,7 @@ def review_single_output(row: sqlite3.Row, output: str, evidence: dict | None = 
         {"role": "system", "content": SINGLE_TASK_REVIEW_SYSTEM},
         {"role": "user", "content": json.dumps({"employee": row["employee"], "assigned_task": row["prompt"], "deliverable": output[:16000], "execution_evidence": evidence or {}, "execution_logs": list(reversed(logs))}, ensure_ascii=False)},
     ], json_mode=True)
+    ensure_task_active(row["id"])
     try:
         review = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -1041,13 +1121,18 @@ def review_single_output(row: sqlite3.Row, output: str, evidence: dict | None = 
 
 
 def checkpoint_task(task_id: str, phase: str, result: str) -> None:
+    ensure_task_active(task_id)
+    placeholders = ",".join("?" for _ in ACTIVE_STATES)
     with connect() as db:
-        db.execute("UPDATE tasks SET phase=?,result=?,updated_at=? WHERE id=?", (phase, result, now(), task_id))
+        cursor = db.execute(f"UPDATE tasks SET phase=?,result=?,updated_at=? WHERE id=? AND status IN ({placeholders})", (phase, result, now(), task_id, *ACTIVE_STATES))
+        if cursor.rowcount != 1:
+            raise TaskCancelled("Task stopped before its result could be saved.")
         log_event(db, task_id, f"Saved a durable {phase} checkpoint; retry will resume without repeating the completed employee call.")
 
 
 def research_task(row: sqlite3.Row) -> None:
     task_id = row["id"]
+    ensure_task_active(task_id)
     if row["phase"] == "review" and row["result"]:
         result = row["result"]
         sources = json.loads(row["context_json"] or "[]")
@@ -1060,19 +1145,28 @@ def research_task(row: sqlite3.Row) -> None:
             add_log(task_id, "Searching the public English Wikipedia and arXiv APIs for source material.")
             sources = []
             for provider, search in (("Wikipedia", executor.wikipedia_search), ("arXiv", executor.arxiv_search)):
+                ensure_task_active(task_id)
                 try:
                     found = search(row["prompt"])
+                    ensure_task_active(task_id)
                     sources.extend(found)
                     add_log(task_id, f"Fetched {len(found)} source extract(s) from {provider}.")
+                except TaskCancelled:
+                    raise
                 except Exception as exc:
                     add_log(task_id, f"{provider} search unavailable: {type(exc).__name__}: {exc}", "warning")
             sources = sources[:8]
             if sources:
+                ensure_task_active(task_id)
+                placeholders = ",".join("?" for _ in ACTIVE_STATES)
                 with connect() as db:
-                    db.execute("UPDATE tasks SET context_json=?,updated_at=? WHERE id=?", (json.dumps(sources, ensure_ascii=False), now(), task_id))
+                    cursor = db.execute(f"UPDATE tasks SET context_json=?,updated_at=? WHERE id=? AND status IN ({placeholders})", (json.dumps(sources, ensure_ascii=False), now(), task_id, *ACTIVE_STATES))
+                    if cursor.rowcount != 1:
+                        raise TaskCancelled("Research sources were discarded after task cancellation.")
         if not sources:
             result = "Neither public research provider returned usable sources. Check connectivity and retry; no unsourced summary was generated."
-            set_task(task_id, "failed", result=result, error="No usable research sources were returned.")
+            if not set_task(task_id, "failed", result=result, error="No usable research sources were returned."):
+                raise TaskCancelled("Research failure was not recorded because the task was cancelled.")
             add_log(task_id, "Research was not completed because no source extracts were available; retry after connectivity returns.", "error")
             return
         system = (
@@ -1081,7 +1175,9 @@ def research_task(row: sqlite3.Row) -> None:
             "using [1], [2], etc. Do not add unsupported facts or pretend to consult other websites."
         )
         source_context = json.dumps(sources, ensure_ascii=False)
+        ensure_task_active(task_id)
         summary = model_chat([{"role": "system", "content": EMPLOYEE_SYSTEMS["research"] + " " + system}, {"role": "user", "content": json.dumps({"question": row["prompt"], "shared_project_context": workflow_context(row), "sources": source_context}, ensure_ascii=False)}])
+        ensure_task_active(task_id)
         result = summary + "\n\n### Sources\n" + "\n".join(f"- [{source['title']}]({source['url']})" for source in sources)
         checkpoint_task(task_id, "review", result)
     if row["parent_id"]:
@@ -1089,8 +1185,10 @@ def research_task(row: sqlite3.Row) -> None:
     else:
         review = review_single_output(row, result, {"source_count": len(sources), "sources": [{"title": source["title"], "url": source["url"], "extract": source["extract"][:1200]} for source in sources]})
         result += "\n\n### Project Manager review\n" + review
+    ensure_task_active(task_id)
     target = executor.save_research(WORKSPACES_ROOT / "research", task_id, row["title"], result, sources)
-    set_task(task_id, "completed", result=result, error="")
+    if not set_task(task_id, "completed", result=result, error=""):
+        raise TaskCancelled("Research result was discarded after task cancellation.")
     add_log(task_id, f"Project Manager reviewed the sourced summary; saved the note to {target}.")
 
 class Worker(threading.Thread):
@@ -1125,11 +1223,15 @@ class Worker(threading.Thread):
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM tasks WHERE status='queued' ORDER BY created_at,id LIMIT 1").fetchone()
             if row:
-                db.execute("UPDATE tasks SET status='running',updated_at=? WHERE id=? AND status='queued'", (now(), row["id"]))
+                cursor = db.execute("UPDATE tasks SET status='running',updated_at=? WHERE id=? AND status='queued'", (now(), row["id"]))
+                if cursor.rowcount != 1:
+                    return None
+                register_task_cancel_event(row["id"])
                 log_event(db, row["id"], "Worker claimed the persistent job.")
             return row
 
     def process_row(self, row: sqlite3.Row) -> None:
+        ensure_task_active(row["id"])
         if row["task_type"] == "workflow":
             if row["phase"] == "plan":
                 add_log(row["id"], f"Project Manager is planning a bounded workflow with {MODEL}.")
@@ -1162,7 +1264,8 @@ class Worker(threading.Thread):
                 add_log(row["id"], f"{label} employee returned a recorded work product; independent completion review is next.")
             review = review_single_output(row, output)
             result = output + "\n\n### Project Manager review\n" + review
-            set_task(row["id"], "completed", result=result, error="")
+            if not set_task(row["id"], "completed", result=result, error=""):
+                raise TaskCancelled("Specialist result was discarded after task cancellation.")
             add_log(row["id"], "Project Manager approved the recorded specialist work product for completion.")
 
     def run(self):
@@ -1181,15 +1284,17 @@ class Worker(threading.Thread):
                     try:
                         self.process_row(row)
                         self.last_error = ""
+                    except (TaskCancelled, executor.ProcessCancelled):
+                        self.last_error = ""
                     except ModelUnavailable as exc:
-                        set_task(row["id"], "waiting_model", error=str(exc))
-                        add_log(row["id"], str(exc), "warning")
-                        self.last_error = str(exc)
+                        if set_task(row["id"], "waiting_model", error=str(exc)):
+                            add_log(row["id"], str(exc), "warning")
+                            self.last_error = str(exc)
                     except Exception as exc:
                         message = f"{type(exc).__name__}: {exc}"
-                        set_task(row["id"], "failed", error=message)
-                        add_log(row["id"], message, "error")
-                        self.last_error = message
+                        if set_task(row["id"], "failed", error=message):
+                            add_log(row["id"], message, "error")
+                            self.last_error = message
                     finally:
                         with connect() as db:
                             status = db.execute("SELECT status FROM tasks WHERE id=?", (row["id"],)).fetchone()
@@ -1197,6 +1302,7 @@ class Worker(threading.Thread):
                             self.last_completed_at = now()
                         self.busy = False
                         self.current_task_id = ""
+                        clear_task_cancel_event(row["id"])
                         self.persist_health()
                 coordinate_workflows()
                 self.stop_event.wait(0.35 if row else 1.5)
@@ -1331,6 +1437,11 @@ WORKSPACE_API = workspace_domain.make_handler(connect, now)
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "TaskFlore/0.2"
+
+    def end_headers(self):
+        for name, value in SECURITY_HEADERS:
+            self.send_header(name, value)
+        super().end_headers()
 
     def log_message(self, fmt, *args):
         print("%s - %s" % (self.address_string(), fmt % args))
@@ -1866,13 +1977,20 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute("UPDATE tasks SET status='running',phase='coordinate',error='',updated_at=? WHERE id=? AND task_type='workflow' AND status IN ('failed','completed')", (now(), row["parent_id"]))
                 log_event(db, task_id, "User retried the task.")
             elif action == "cancel" and row["status"] in ACTIVE_STATES:
-                db.execute("UPDATE tasks SET status='cancelled',updated_at=? WHERE id=?", (now(), task_id))
+                placeholders = ",".join("?" for _ in ACTIVE_STATES)
+                cursor = db.execute(f"UPDATE tasks SET status='cancelled',updated_at=? WHERE id=? AND status IN ({placeholders})", (now(), task_id, *ACTIVE_STATES))
+                if cursor.rowcount != 1:
+                    self.send_json({"error": "Task state changed; refresh and retry."}, 409); return
+                if row["status"] == "running":
+                    request_task_cancel(task_id)
                 if row["task_type"] == "workflow":
-                    children = db.execute("SELECT id FROM tasks WHERE parent_id=? AND status IN ('queued','blocked','awaiting_approval','awaiting_review','waiting_model')", (task_id,)).fetchall()
-                    db.execute("UPDATE tasks SET status='cancelled',updated_at=? WHERE parent_id=? AND status IN ('queued','blocked','awaiting_approval','awaiting_review','waiting_model')", (now(), task_id))
+                    children = db.execute(f"SELECT id,status FROM tasks WHERE parent_id=? AND status IN ({placeholders})", (task_id, *ACTIVE_STATES)).fetchall()
+                    db.execute(f"UPDATE tasks SET status='cancelled',updated_at=? WHERE parent_id=? AND status IN ({placeholders})", (now(), task_id, *ACTIVE_STATES))
                     for child in children:
+                        if child["status"] == "running":
+                            request_task_cancel(child["id"])
                         log_event(db, child["id"], "Cancelled because the parent project workflow was cancelled.", "warning")
-                log_event(db, task_id, "Task cancelled before execution continued.", "warning")
+                log_event(db, task_id, "Task cancelled; active work will stop at its next safe boundary.", "warning")
             else:
                 self.send_json({"error": "That action is not valid for the task's current state."}, 409); return
             updated = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()

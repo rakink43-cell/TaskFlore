@@ -152,6 +152,25 @@ class WorkspaceApiTest(unittest.TestCase):
         self.assertTrue(runs[1]["task_id"])
         self.assertEqual(self.call("/api/automations/" + automation["id"] + "/runs")[1][0]["attempt"], 2)
 
+    def test_scheduled_task_and_run_record_survive_worker_recovery(self):
+        future = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(timespec="seconds")
+        automation = self.call("/api/automations", "POST", {"title": "Restart-safe note", "prompt": "Prepare a short status note", "task_type": "general", "schedule_type": "once", "timezone": "Asia/Dhaka", "run_at": future})[1]
+        due = (datetime.fromisoformat(automation["next_run_at"]) + timedelta(seconds=1)).isoformat(timespec="seconds")
+        self.assertEqual(workspace.dispatch_due(app.connect, lambda: due), 1)
+        with app.connect() as db:
+            run = db.execute("SELECT * FROM automation_runs WHERE automation_id=?", (automation["id"],)).fetchone()
+            db.execute("UPDATE tasks SET status='running' WHERE id=?", (run["task_id"],))
+        self.assertEqual(app.recover_jobs(), 1)
+        with app.connect() as db:
+            recovered = db.execute("SELECT status,automation_run_id FROM tasks WHERE id=?", (run["task_id"],)).fetchone()
+            run_after = db.execute("SELECT status,task_id,attempt FROM automation_runs WHERE id=?", (run["id"],)).fetchone()
+        self.assertEqual(recovered["status"], "queued")
+        self.assertEqual(recovered["automation_run_id"], run["id"])
+        self.assertEqual((run_after["status"], run_after["task_id"], run_after["attempt"]), ("queued", run["task_id"], 1))
+        self.assertEqual(workspace.dispatch_due(app.connect, lambda: due), 0)
+        with app.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM automation_runs WHERE automation_id=?", (automation["id"],)).fetchone()[0], 1)
+
     def test_saved_workflow_executes_through_existing_worker_with_conditional_skip(self):
         custom = self.create_employee()
         workflow = self.call("/api/workflows", "POST", {"title": "Editorial gate", "description": "Run existing task pipeline", "steps": [
