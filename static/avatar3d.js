@@ -28,7 +28,7 @@ function makeAvatar(host){
  if(instances.has(host)||host.dataset.webglFailed==='1')return;
  host.classList.add('is-loading');
  const scene=new THREE.Scene();scene.background=null;
- const camera=new THREE.PerspectiveCamera(32,1,.1,100);camera.position.set(0,1.48,8.4);camera.lookAt(0,1.42,0);
+ const camera=new THREE.PerspectiveCamera(32,1,.1,100);camera.position.set(0,.42,12.4);camera.lookAt(0,.38,0);
  const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});
  renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.7));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.25;
  renderer.domElement.setAttribute('aria-label','Animated three-dimensional TaskFlore AI Manager');
@@ -108,6 +108,19 @@ function makeAvatar(host){
  // other arm relaxed
  capsule(avatar,blazer,[1.03,1.25,0],[1.28,.55,.08],.2);
  capsule(avatar,skin,[1.28,.55,.08],[1.15,.27,.17],.15);
+ // tailored trousers and full-length legs — one complete standing character
+ const trousers=new THREE.MeshPhysicalMaterial({color:0x101b45,metalness:.24,roughness:.32,clearcoat:.42,emissive:0x071c55,emissiveIntensity:.28});
+ const trouserEdge=new THREE.MeshBasicMaterial({color:0x36cfff,transparent:true,opacity:.72});
+ avatar.add(roundedBox(1.52,.72,.7,.22,trousers,0,-.28,.01));
+ for(const side of [-1,1]){
+  const hipX=side*.39;
+  capsule(avatar,trousers,[hipX,-.42,.02],[side*.43,-1.28,.03],.285,24);
+  capsule(avatar,trousers,[side*.43,-1.25,.03],[side*.46,-2.02,.07],.215,24);
+  curve(avatar,[[side*.43,-.72,.25],[side*.43,-1.15,.25],[side*.46,-1.62,.24],[side*.46,-1.96,.22]],.012,trouserEdge);
+  const shoe=roundedBox(.58,.27,.92,.13,new THREE.MeshPhysicalMaterial({color:0x101b39,metalness:.55,roughness:.23,clearcoat:1,emissive:0x06265c,emissiveIntensity:.5}),side*.46,-2.13,.19);
+  shoe.rotation.x=-.04;avatar.add(shoe);
+  const sole=roundedBox(.59,.055,.94,.025,glow,side*.46,-2.27,.2);avatar.add(sole);
+ }
  // lapel flower emblem
  const emblem=new THREE.Group();emblem.position.set(.68,.92,.57);avatar.add(emblem);
  for(let i=0;i<5;i++){const petal=sphere(emblem,glow,[Math.cos(i*Math.PI*2/5)*.09,Math.sin(i*Math.PI*2/5)*.09,0],[.055,.085,.025],16);petal.rotation.z=i*Math.PI*2/5;}
