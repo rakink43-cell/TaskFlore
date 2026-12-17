@@ -1,0 +1,6 @@
+# Replace with a DNS name you control. Caddy obtains/renews HTTPS certificates;
+# expose only Caddy's 80/443 ports, never TaskFlore's loopback port 8000.
+taskflore.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8000
+}

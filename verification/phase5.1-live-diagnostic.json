@@ -1,0 +1,36 @@
+{
+  "phase": "5.1",
+  "recorded_date": "2026-12-16",
+  "result": "blocked_before_specialist_delegation",
+  "configured_endpoint_origin": "http://127.0.0.1:11434",
+  "ollama_executable_available": false,
+  "ollama_process_or_listener_found": false,
+  "configured_model": "qwen2.5:3b",
+  "model_selection_changed": false,
+  "installed_models": null,
+  "tags_probe": {
+    "outcome": "connection_refused",
+    "exception": "ConnectionRefusedError",
+    "detail": "[Errno 111] Connection refused"
+  },
+  "chat_inference_attempt": {
+    "outcome": "connection_refused",
+    "response_received": false,
+    "detail": "Local model request failed at http://127.0.0.1:11434: <urlopen error [Errno 111] Connection refused>"
+  },
+  "isolated_workflow_attempt": {
+    "task_id": "6520fc84-b5c6-4cb2-9157-33fdedcdcfad",
+    "status": "waiting_model",
+    "specialist_child_count": 0,
+    "workspace_file_count": 0,
+    "logs": [
+      {"level": "info", "message": "Task accepted as workflow; assigned to pm."},
+      {"level": "info", "message": "Project Manager will create a bounded plan, delegate to the existing specialists, and require recorded review before completion."},
+      {"level": "info", "message": "Worker claimed the persistent job."},
+      {"level": "info", "message": "Project Manager is planning a bounded workflow with qwen2.5:3b."},
+      {"level": "warning", "message": "Local model request failed at http://127.0.0.1:11434: <urlopen error [Errno 111] Connection refused>"}
+    ]
+  },
+  "temporary_database_and_workspace_removed_after_capture": true,
+  "credentials_recorded": false
+}
