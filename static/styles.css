@@ -281,3 +281,44 @@
 
 /* Shared generated TaskFlore AI Manager image fallback */
 .tf-avatar-image{overflow:hidden;display:flex;align-items:flex-end;justify-content:center;isolation:isolate}.tf-avatar-image .tf-avatar-reference{display:block;width:100%;height:100%;max-width:100%;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 0 18px rgba(40,151,255,.34)) drop-shadow(0 0 34px rgba(126,73,255,.2));animation:tf-avatar-image-float 5.8s ease-in-out infinite;transform-origin:50% 85%}.tf-office-manager .tf-avatar-image .tf-avatar-reference{object-position:center bottom}.tf-stage-avatar .tf-avatar-image .tf-avatar-reference{object-position:center bottom}@keyframes tf-avatar-image-float{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(0,-7px,0)}}@media(prefers-reduced-motion:reduce){.tf-avatar-image .tf-avatar-reference{animation:none}}
+
+/* TaskFlore reference-match refinement: image avatar + glass HUD */
+.tf-home{padding-top:18px}
+.tf-home-nav{background:rgba(7,13,36,.76);border:1px solid rgba(100,130,235,.22);box-shadow:0 10px 36px rgba(0,0,0,.24);backdrop-filter:blur(20px)}
+.tf-manager-stage{min-height:570px;border:0;border-radius:0;background:radial-gradient(ellipse at 54% 68%,rgba(26,110,255,.2),transparent 43%),linear-gradient(90deg,transparent,rgba(11,24,62,.18),transparent);box-shadow:none;overflow:visible}
+.tf-manager-stage:before{content:"";position:absolute;inset:4% 0 0;z-index:-2;pointer-events:none;opacity:.28;background:linear-gradient(transparent 96%,rgba(89,152,255,.16) 97%),linear-gradient(90deg,transparent 96%,rgba(89,152,255,.14) 97%);background-size:34px 34px;mask-image:radial-gradient(ellipse at 52% 55%,#000 25%,transparent 78%)}
+.tf-manager-stage .tf-orbit{top:61%;width:min(82%,480px);border-color:rgba(57,130,255,.45)}
+.tf-manager-stage .tf-orbit-two{width:min(67%,390px);border-color:rgba(139,91,255,.5)}
+.tf-manager-art{left:51%;bottom:2px;width:min(76%,510px);max-height:100%;filter:drop-shadow(0 0 32px rgba(37,136,255,.38)) drop-shadow(0 0 54px rgba(118,67,255,.2))}
+.tf-manager-art .tf-avatar3d{min-height:470px}
+.tf-manager-art .tf-avatar-image .tf-avatar-reference{width:100%;height:100%;object-fit:contain;object-position:center bottom;mix-blend-mode:screen;-webkit-mask-image:radial-gradient(ellipse at 50% 48%,#000 56%,rgba(0,0,0,.9) 70%,transparent 98%);mask-image:radial-gradient(ellipse at 50% 48%,#000 56%,rgba(0,0,0,.9) 70%,transparent 98%)}
+.tf-manager-bubble{top:12%;right:1%;width:min(250px,39%);padding:17px 18px;background:rgba(16,25,67,.68);border-color:rgba(92,141,255,.72);backdrop-filter:blur(20px);box-shadow:0 14px 42px rgba(0,5,24,.48),0 0 28px rgba(78,91,255,.2)}
+.tf-hero-report{top:29%;left:1%;right:auto;width:220px;background:rgba(12,25,65,.72);border-color:rgba(92,156,255,.64);backdrop-filter:blur(20px)}
+.tf-manager-role{position:absolute;z-index:6;right:4%;bottom:22%;display:flex;align-items:center;gap:10px;padding:10px 13px;border:1px solid rgba(105,146,255,.48);border-radius:13px;background:rgba(13,24,61,.72);box-shadow:0 10px 30px rgba(0,0,0,.3),0 0 22px rgba(85,91,255,.16);backdrop-filter:blur(18px)}
+.tf-manager-role>span{display:grid;place-items:center;width:29px;height:29px;border-radius:9px;background:linear-gradient(145deg,#4c91ff,#7950ee);color:#fff}
+.tf-manager-role div{display:grid;gap:3px}.tf-manager-role b{color:#f3f5ff;font-size:10px}.tf-manager-role small{color:#aab9dc;font-size:8px}
+.tf-manager-caption{left:3%;bottom:22px;background:rgba(10,20,53,.68);border-color:rgba(105,146,255,.36);backdrop-filter:blur(18px)}
+.tf-stage-status{right:2%;bottom:22px;background:rgba(10,20,53,.68);backdrop-filter:blur(18px)}
+.tf-feature-strip article{background:rgba(13,24,59,.68);border-color:rgba(100,135,232,.34);backdrop-filter:blur(18px);box-shadow:inset 0 1px rgba(255,255,255,.08),0 10px 30px rgba(0,0,0,.22)}
+.tf-metric,.tf-command-box,.tf-recent-section .task-list,.tf-feature-strip article{border-color:rgba(100,135,232,.32)}
+/* My Office: larger full-height image avatar emerging from the desk */
+.tf-office-room{height:clamp(470px,52vw,620px);border-color:rgba(94,139,255,.42);background:radial-gradient(ellipse at 50% 75%,rgba(17,115,255,.22),transparent 42%),linear-gradient(180deg,#101a3c 0%,#152650 48%,#08132e 100%)}
+.tf-office-manager{width:min(46%,520px);min-width:300px;bottom:-92px;filter:drop-shadow(0 0 30px rgba(40,151,255,.42)) drop-shadow(0 0 52px rgba(126,73,255,.2))}
+.tf-office-manager .tf-avatar3d{min-height:530px}
+.tf-office-manager .tf-avatar-image .tf-avatar-reference{mix-blend-mode:screen;-webkit-mask-image:radial-gradient(ellipse at 50% 47%,#000 58%,rgba(0,0,0,.9) 73%,transparent 98%);mask-image:radial-gradient(ellipse at 50% 47%,#000 58%,rgba(0,0,0,.9) 73%,transparent 98%)}
+.tf-office-desk{height:78px;background:linear-gradient(180deg,rgba(26,57,112,.95),#0d1940 48%,#08112c);box-shadow:0 -9px 34px rgba(36,159,255,.3),0 16px 22px #020715}
+.tf-office-speech{background:rgba(17,29,75,.72);backdrop-filter:blur(20px);border-color:rgba(113,151,255,.68)}
+.tf-office-manager-label{background:rgba(10,20,53,.72);backdrop-filter:blur(18px)}
+/* Meeting Room: use the same supplied avatar image as the virtual host */
+.tf-room-stage{min-height:480px;border-radius:18px;background:radial-gradient(ellipse at 50% 64%,rgba(23,113,255,.28),transparent 42%),linear-gradient(180deg,#111b42,#0b1430)}
+.tf-stage-rings{top:76%;width:min(68%,440px);height:150px;aspect-ratio:auto;border-radius:50%;border:2px solid rgba(63,183,255,.62);box-shadow:0 0 32px rgba(34,152,255,.4),inset 0 0 25px rgba(119,78,255,.25);transform:translate(-50%,-50%) rotateX(66deg)}
+.tf-stage-rings i{border-color:rgba(73,190,255,.65);box-shadow:0 0 26px rgba(43,145,255,.32),inset 0 0 18px rgba(114,86,255,.2)}
+.tf-stage-rings i:nth-child(2){inset:12%;border-color:rgba(124,103,255,.72)}
+.tf-stage-rings i:nth-child(3){inset:26%;border-color:rgba(77,222,255,.7)}
+.tf-stage-avatar.tf-stage-avatar-model{position:absolute;z-index:2;left:50%;top:0;bottom:30px;width:min(54%,390px);height:auto;min-height:0;transform:translateX(-50%);display:flex;align-items:flex-end;justify-content:center;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
+.tf-stage-avatar-model .tf-avatar3d{width:100%;height:100%;min-height:420px;aspect-ratio:420/500}
+.tf-stage-avatar-model .tf-avatar-image .tf-avatar-reference{width:100%;height:100%;object-fit:contain;object-position:center bottom;mix-blend-mode:screen;-webkit-mask-image:radial-gradient(ellipse at 50% 48%,#000 58%,rgba(0,0,0,.9) 73%,transparent 98%);mask-image:radial-gradient(ellipse at 50% 48%,#000 58%,rgba(0,0,0,.9) 73%,transparent 98%)}
+.tf-stage-caption{z-index:4;bottom:22px}.tf-stage-caption-sub{z-index:4;bottom:8px}
+@media(max-width:1050px){.tf-hero{grid-template-columns:minmax(300px,.9fr) minmax(350px,1.1fr);gap:20px}.tf-manager-stage{min-height:510px}.tf-manager-art{width:min(80%,460px)}.tf-hero-report{width:190px}.tf-manager-bubble{width:205px}}
+@media(max-width:760px){.tf-home{padding:12px 15px 48px}.tf-hero{grid-template-columns:1fr;gap:4px;padding-top:6px}.tf-hero-copy{padding:25px 0 8px}.tf-manager-stage{min-height:470px;overflow:hidden;border-radius:24px}.tf-manager-art{left:50%;width:min(86%,390px);bottom:0}.tf-manager-art .tf-avatar3d{min-height:400px}.tf-hero-report{top:12px;left:10px;width:158px;padding:10px}.tf-hero-report>div:not(.tf-report-sparkline){padding:7px 0}.tf-hero-report>div>i{width:27px;height:27px}.tf-hero-report>div span b{font-size:12px}.tf-manager-bubble{top:15px;right:9px;width:42%;padding:10px;font-size:10px}.tf-manager-bubble p{font-size:9px}.tf-manager-role{right:10px;bottom:17%;padding:7px 9px}.tf-manager-caption{left:10px;bottom:10px}.tf-stage-status{right:10px;bottom:10px}.tf-feature-strip{grid-template-columns:1fr 1fr;gap:9px}.tf-feature-strip article{min-height:78px;padding:10px}.tf-office-page,.tf-report-page,.tf-meeting-page{padding:22px 14px 48px}.tf-office-room{height:470px}.tf-office-manager{width:min(78%,360px);min-width:0;bottom:-64px}.tf-office-manager .tf-avatar3d{min-height:400px}.tf-office-speech{top:8%;right:3%;width:47%;padding:10px}.tf-office-room .tf-room-brand{left:10px;top:10px;transform:scale(.82);transform-origin:top left}.tf-room-stage{min-height:390px}.tf-stage-avatar.tf-stage-avatar-model{width:75%;bottom:25px}.tf-stage-avatar-model .tf-avatar3d{min-height:350px}.tf-stage-rings{width:78%;height:110px;top:77%}.tf-stage-caption{bottom:16px}.tf-stage-caption-sub{bottom:5px}}
+@media(prefers-reduced-motion:reduce){.tf-manager-art,.tf-manager-bubble,.tf-office-manager,.tf-orbit,.tf-stage-rings i{animation:none!important}}
