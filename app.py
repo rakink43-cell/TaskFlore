@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 import executor
 
@@ -198,6 +198,35 @@ CREATE_WORKER_STATUS = """CREATE TABLE IF NOT EXISTS worker_status (
  heartbeat_at TEXT NOT NULL, current_task_id TEXT NOT NULL DEFAULT '',
  last_completed_at TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT ''
 )"""
+CREATE_MEETINGS = """CREATE TABLE IF NOT EXISTS meetings (
+ id TEXT PRIMARY KEY, join_code TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+ host_user_id INTEGER NOT NULL, host_participant_id TEXT NOT NULL,
+ status TEXT NOT NULL CHECK(status IN ('active','ended')),
+ created_at TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT NOT NULL DEFAULT '',
+ summary_json TEXT NOT NULL DEFAULT '{}',
+ FOREIGN KEY(host_user_id) REFERENCES auth_users(id) ON DELETE CASCADE
+)"""
+CREATE_MEETING_PARTICIPANTS = """CREATE TABLE IF NOT EXISTS meeting_participants (
+ meeting_id TEXT NOT NULL, participant_id TEXT NOT NULL, user_id INTEGER NOT NULL,
+ display_name TEXT NOT NULL, joined_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
+ left_at TEXT NOT NULL DEFAULT '', mic_enabled INTEGER NOT NULL DEFAULT 0,
+ speaking INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(meeting_id,participant_id),
+ FOREIGN KEY(meeting_id) REFERENCES meetings(id) ON DELETE CASCADE,
+ FOREIGN KEY(user_id) REFERENCES auth_users(id) ON DELETE CASCADE
+)"""
+CREATE_MEETING_MESSAGES = """CREATE TABLE IF NOT EXISTS meeting_messages (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, meeting_id TEXT NOT NULL, participant_id TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('chat','decision','action')),
+ body TEXT NOT NULL, assigned_to TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+ FOREIGN KEY(meeting_id,participant_id) REFERENCES meeting_participants(meeting_id,participant_id) ON DELETE CASCADE
+)"""
+CREATE_MEETING_HOST_REQUESTS = """CREATE TABLE IF NOT EXISTS meeting_host_requests (
+ meeting_id TEXT NOT NULL, task_id TEXT NOT NULL UNIQUE, requested_at TEXT NOT NULL,
+ PRIMARY KEY(meeting_id,task_id),
+ FOREIGN KEY(meeting_id) REFERENCES meetings(id) ON DELETE CASCADE,
+ FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
+)"""
 
 
 def now() -> str:
@@ -345,7 +374,14 @@ def init_db() -> None:
         db.execute(CREATE_AUTH_USERS)
         db.execute(CREATE_AUTH_SESSIONS)
         db.execute(CREATE_WORKER_STATUS)
+        db.execute(CREATE_MEETINGS)
+        db.execute(CREATE_MEETING_PARTICIPANTS)
+        db.execute(CREATE_MEETING_MESSAGES)
+        db.execute(CREATE_MEETING_HOST_REQUESTS)
         db.execute("INSERT OR IGNORE INTO worker_status(id,process_id,started_at,heartbeat_at,current_task_id,last_completed_at,last_error) VALUES(1,0,'','','','','')")
+        db.execute("CREATE INDEX IF NOT EXISTS meetings_by_status_started ON meetings(status,started_at)")
+        db.execute("CREATE INDEX IF NOT EXISTS meeting_messages_by_meeting_time ON meeting_messages(meeting_id,id)")
+        db.execute("CREATE INDEX IF NOT EXISTS meeting_participants_by_presence ON meeting_participants(meeting_id,last_seen_at)")
         bootstrap_password = os.environ.get("TASKFLORE_PASSWORD", "")
         if bootstrap_password and db.execute("SELECT 1 FROM auth_users LIMIT 1").fetchone() is None:
             if len(bootstrap_password) < 12 or len(bootstrap_password) > 1024:
@@ -1146,6 +1182,93 @@ def task_dict(row: sqlite3.Row, db: sqlite3.Connection) -> dict:
     return data
 
 
+class MeetingError(RuntimeError):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def meeting_seconds(started_at: str, ended_at: str = "") -> int:
+    try:
+        start = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+        end = datetime.fromisoformat(ended_at.replace("Z", "+00:00")) if ended_at else datetime.now(timezone.utc)
+        return max(0, int((end - start).total_seconds()))
+    except (TypeError, ValueError):
+        return 0
+
+
+def make_meeting_summary(meeting: sqlite3.Row | dict, messages: list[dict], participants: list[dict]) -> dict:
+    discussion = [message["body"] for message in messages if message["kind"] == "chat"]
+    decisions = [message["body"] for message in messages if message["kind"] == "decision"]
+    actions = [{"task": message["body"], "assigned_to": message["assigned_to"]} for message in messages if message["kind"] == "action"]
+    return {
+        "title": meeting["title"],
+        "started_at": meeting["started_at"],
+        "ended_at": meeting["ended_at"],
+        "duration_seconds": meeting_seconds(meeting["started_at"], meeting["ended_at"]),
+        "participants": list(dict.fromkeys(person["display_name"] for person in participants)),
+        "key_points": discussion[-12:],
+        "decisions": decisions[-20:],
+        "assigned_tasks": actions[-20:],
+        "recorded_message_count": len(messages),
+        "source_note": "Compiled only from messages, decisions, and action items explicitly recorded in this room. No audio was recorded or transcribed.",
+    }
+
+
+def new_meeting_code(db: sqlite3.Connection) -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    for _ in range(12):
+        code = "".join(secrets.choice(alphabet) for _ in range(8))
+        if not db.execute("SELECT 1 FROM meetings WHERE join_code=?", (code,)).fetchone():
+            return code
+    raise MeetingError("Could not allocate a unique meeting code. Please retry.", 503)
+
+
+def meeting_snapshot(db: sqlite3.Connection, meeting_id: str, user_id: int, participant_id: str, *, touch: bool = False, require_join: bool = False) -> dict:
+    meeting = db.execute("SELECT * FROM meetings WHERE id=?", (meeting_id,)).fetchone()
+    if not meeting:
+        raise MeetingError("Meeting not found.", 404)
+    participant = db.execute("SELECT * FROM meeting_participants WHERE meeting_id=? AND participant_id=?", (meeting_id, participant_id)).fetchone() if participant_id else None
+    if meeting["host_user_id"] != user_id and not participant:
+        raise MeetingError("Join this meeting before viewing its room.", 403)
+    if require_join and (not participant or participant["left_at"] or meeting["status"] != "active"):
+        raise MeetingError("Join an active meeting before using its controls.", 409)
+    if touch and participant and not participant["left_at"] and meeting["status"] == "active":
+        heartbeat = now()
+        db.execute("UPDATE meeting_participants SET last_seen_at=? WHERE meeting_id=? AND participant_id=?", (heartbeat, meeting_id, participant_id))
+    cutoff = datetime.now(timezone.utc).timestamp() - 15
+    participant_rows = db.execute("SELECT participant_id,display_name,joined_at,last_seen_at,left_at,mic_enabled,speaking FROM meeting_participants WHERE meeting_id=? ORDER BY joined_at,participant_id", (meeting_id,)).fetchall()
+    attendees = []
+    for row in participant_rows:
+        try:
+            recent = datetime.fromisoformat(row["last_seen_at"].replace("Z", "+00:00")).timestamp() >= cutoff
+        except (TypeError, ValueError):
+            recent = False
+        online = not row["left_at"] and recent and meeting["status"] == "active"
+        attendees.append({
+            "participant_id": row["participant_id"], "display_name": row["display_name"], "joined_at": row["joined_at"],
+            "connection_status": "left" if row["left_at"] else "online" if online else "offline",
+            "mic_enabled": bool(row["mic_enabled"] and online), "speaking": bool(row["speaking"] and row["mic_enabled"] and online),
+            "is_host": row["participant_id"] == meeting["host_participant_id"],
+        })
+    message_rows = db.execute("""SELECT m.id,m.participant_id,p.display_name,m.kind,m.body,m.assigned_to,m.created_at
+        FROM meeting_messages m JOIN meeting_participants p ON p.meeting_id=m.meeting_id AND p.participant_id=m.participant_id
+        WHERE m.meeting_id=? ORDER BY m.id DESC LIMIT 200""", (meeting_id,)).fetchall()
+    messages = [dict(row) for row in reversed(message_rows)]
+    host_rows = db.execute("""SELECT t.* FROM meeting_host_requests r JOIN tasks t ON t.id=r.task_id
+        WHERE r.meeting_id=? ORDER BY r.requested_at DESC LIMIT 10""", (meeting_id,)).fetchall()
+    host_requests = [{"id": row["id"], "title": row["title"], "status": row["status"], "result": row["result"], "error": row["error"], "created_at": row["created_at"], "updated_at": row["updated_at"]} for row in reversed(host_rows)]
+    summary = json.loads(meeting["summary_json"] or "{}")
+    return {
+        "id": meeting["id"], "join_code": meeting["join_code"] if meeting["status"] == "active" else "",
+        "title": meeting["title"], "status": meeting["status"], "created_at": meeting["created_at"],
+        "started_at": meeting["started_at"], "ended_at": meeting["ended_at"],
+        "duration_seconds": meeting_seconds(meeting["started_at"], meeting["ended_at"]),
+        "participants": attendees, "messages": messages, "host_requests": host_requests, "summary": summary or None,
+        "audio": {"group_audio_available": False, "transport": "not_configured", "message": "No WebRTC signaling server or media relay is configured. Microphone controls provide only a local meter; no audio is sent to other participants."},
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "TaskFlore/0.2"
 
@@ -1191,12 +1314,138 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return user
 
+    def meeting_list(self, user_id: int) -> list[dict]:
+        with connect() as db:
+            rows = db.execute("""SELECT DISTINCT m.* FROM meetings m LEFT JOIN meeting_participants p ON p.meeting_id=m.id
+                WHERE m.host_user_id=? OR p.user_id=? ORDER BY m.created_at DESC LIMIT 50""", (user_id, user_id)).fetchall()
+            result = []
+            for row in rows:
+                presence_cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - 15, timezone.utc).isoformat(timespec="seconds")
+                active_count = db.execute("SELECT COUNT(*) FROM meeting_participants WHERE meeting_id=? AND left_at='' AND last_seen_at>=?", (row["id"], presence_cutoff)).fetchone()[0]
+                result.append({"id": row["id"], "join_code": row["join_code"] if row["status"] == "active" else "", "title": row["title"], "status": row["status"], "created_at": row["created_at"], "started_at": row["started_at"], "ended_at": row["ended_at"], "duration_seconds": meeting_seconds(row["started_at"], row["ended_at"]), "participant_count": active_count, "summary": json.loads(row["summary_json"] or "{}") if row["status"] == "ended" else None})
+            return result
+
+    def meeting_post(self, path: str, user: dict, data: dict) -> None:
+        display_name = str(data.get("display_name", "")).strip()[:64] or user.get("username", "Administrator")
+        timestamp = now()
+        if path == "/api/meetings":
+            title = str(data.get("title", "")).strip()[:160]
+            if not title:
+                self.send_json({"error": "Enter a meeting title."}, 400); return
+            meeting_id, participant_id = str(uuid.uuid4()), str(uuid.uuid4())
+            try:
+                with connect() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    code = new_meeting_code(db)
+                    db.execute("INSERT INTO meetings(id,join_code,title,host_user_id,host_participant_id,status,created_at,started_at) VALUES(?,?,?,?,?,'active',?,?)", (meeting_id, code, title, user["id"], participant_id, timestamp, timestamp))
+                    db.execute("INSERT INTO meeting_participants(meeting_id,participant_id,user_id,display_name,joined_at,last_seen_at,mic_enabled,speaking) VALUES(?,?,?,?,?,?,0,0)", (meeting_id, participant_id, user["id"], display_name, timestamp, timestamp))
+                    snapshot = meeting_snapshot(db, meeting_id, user["id"], participant_id)
+            except MeetingError as exc:
+                self.send_json({"error": str(exc)}, exc.status); return
+            self.send_json({"participant_id": participant_id, "meeting": snapshot}, 201); return
+        if path == "/api/meetings/join":
+            code = str(data.get("join_code", "")).strip().upper()
+            with connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                meeting = db.execute("SELECT * FROM meetings WHERE join_code=? AND status='active'", (code,)).fetchone()
+                if not meeting:
+                    self.send_json({"error": "That join code is invalid or the meeting has ended."}, 404); return
+                participant_id = str(uuid.uuid4())
+                db.execute("INSERT INTO meeting_participants(meeting_id,participant_id,user_id,display_name,joined_at,last_seen_at,mic_enabled,speaking) VALUES(?,?,?,?,?,?,0,0)", (meeting["id"], participant_id, user["id"], display_name, timestamp, timestamp))
+                snapshot = meeting_snapshot(db, meeting["id"], user["id"], participant_id, touch=True, require_join=True)
+            self.send_json({"participant_id": participant_id, "meeting": snapshot}, 200); return
+        match = re.fullmatch(r"/api/meetings/([0-9a-fA-F-]{36})/(join|messages|leave|end|controls|host)", path)
+        if not match:
+            self.send_json({"error": "Not found"}, 404); return
+        meeting_id, action = match.groups()
+        try:
+            with connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                meeting = db.execute("SELECT * FROM meetings WHERE id=?", (meeting_id,)).fetchone()
+                if not meeting:
+                    raise MeetingError("Meeting not found.", 404)
+                participant_id = str(data.get("participant_id", ""))
+                if action == "join":
+                    code = str(data.get("join_code", "")).strip().upper()
+                    if meeting["status"] != "active" or not secrets.compare_digest(code, meeting["join_code"]):
+                        raise MeetingError("That join code is invalid or the meeting has ended.", 404)
+                    participant_id = str(uuid.uuid4())
+                    db.execute("INSERT INTO meeting_participants(meeting_id,participant_id,user_id,display_name,joined_at,last_seen_at,mic_enabled,speaking) VALUES(?,?,?,?,?,?,0,0)", (meeting_id, participant_id, user["id"], display_name, timestamp, timestamp))
+                    snapshot = meeting_snapshot(db, meeting_id, user["id"], participant_id, touch=True, require_join=True)
+                    self.send_json({"participant_id": participant_id, "meeting": snapshot}, 200); return
+                participant = db.execute("SELECT * FROM meeting_participants WHERE meeting_id=? AND participant_id=? AND user_id=?", (meeting_id, participant_id, user["id"])).fetchone()
+                if not participant:
+                    raise MeetingError("This participant session is not part of the meeting.", 403)
+                if action == "controls":
+                    if meeting["status"] != "active" or participant["left_at"]:
+                        raise MeetingError("This meeting is not active.", 409)
+                    db.execute("UPDATE meeting_participants SET last_seen_at=?,mic_enabled=?,speaking=? WHERE meeting_id=? AND participant_id=?", (timestamp, int(bool(data.get("mic_enabled", False))), int(bool(data.get("speaking", False)) and bool(data.get("mic_enabled", False))), meeting_id, participant_id))
+                elif action == "messages":
+                    if meeting["status"] != "active" or participant["left_at"]:
+                        raise MeetingError("This meeting is not active.", 409)
+                    body = str(data.get("body", "")).strip()
+                    kind = str(data.get("kind", "chat"))
+                    if kind not in {"chat", "decision", "action"}:
+                        raise MeetingError("Message type must be chat, decision, or action.")
+                    if not body or len(body) > 2000:
+                        raise MeetingError("Message must contain 1 to 2,000 characters.")
+                    assigned_to = str(data.get("assigned_to", "")).strip()[:64] if kind == "action" else ""
+                    db.execute("INSERT INTO meeting_messages(meeting_id,participant_id,kind,body,assigned_to,created_at) VALUES(?,?,?,?,?,?)", (meeting_id, participant_id, kind, body, assigned_to, timestamp))
+                    db.execute("UPDATE meeting_participants SET last_seen_at=? WHERE meeting_id=? AND participant_id=?", (timestamp, meeting_id, participant_id))
+                elif action == "leave":
+                    db.execute("UPDATE meeting_participants SET left_at=?,last_seen_at=?,mic_enabled=0,speaking=0 WHERE meeting_id=? AND participant_id=?", (timestamp, timestamp, meeting_id, participant_id))
+                elif action == "end":
+                    if user["id"] != meeting["host_user_id"] or participant_id != meeting["host_participant_id"]:
+                        raise MeetingError("Only the meeting host can end this meeting.", 403)
+                    if meeting["status"] != "active":
+                        raise MeetingError("This meeting has already ended.", 409)
+                    db.execute("UPDATE meetings SET status='ended',ended_at=? WHERE id=?", (timestamp, meeting_id))
+                    db.execute("UPDATE meeting_participants SET left_at=CASE WHEN left_at='' THEN ? ELSE left_at END,last_seen_at=?,mic_enabled=0,speaking=0 WHERE meeting_id=?", (timestamp, timestamp, meeting_id))
+                    refreshed = db.execute("SELECT * FROM meetings WHERE id=?", (meeting_id,)).fetchone()
+                    messages = [dict(row) for row in db.execute("SELECT kind,body,assigned_to FROM meeting_messages WHERE meeting_id=? ORDER BY id", (meeting_id,))]
+                    attendees = [dict(row) for row in db.execute("SELECT display_name FROM meeting_participants WHERE meeting_id=? ORDER BY joined_at", (meeting_id,))]
+                    db.execute("UPDATE meetings SET summary_json=? WHERE id=?", (json.dumps(make_meeting_summary(refreshed, messages, attendees), ensure_ascii=False), meeting_id))
+                elif action == "host":
+                    if user["id"] != meeting["host_user_id"] or participant_id != meeting["host_participant_id"]:
+                        raise MeetingError("Only the meeting host can ask the AI Manager.", 403)
+                    if meeting["status"] != "active" or participant["left_at"]:
+                        raise MeetingError("This meeting is not active.", 409)
+                    prompt = str(data.get("prompt", "")).strip()
+                    if not prompt or len(prompt) > 3000:
+                        raise MeetingError("Enter a request of up to 3,000 characters.")
+                    task_id = str(uuid.uuid4())
+                    task_title = f"Meeting Manager: {meeting['title']}"[:110]
+                    db.execute("INSERT INTO tasks(id,title,prompt,employee,status,created_at,updated_at,requires_approval,task_type,repo_url,phase) VALUES(?,?,?,'pm','queued',?,?,0,'manager_chat','','prepare')", (task_id, task_title, "Meeting context (recorded notes only):\n" + prompt, timestamp, timestamp))
+                    log_event(db, task_id, "Meeting request queued for the Project Manager. This is durable queued work, not an in-room live reply.")
+                    db.execute("INSERT INTO meeting_host_requests(meeting_id,task_id,requested_at) VALUES(?,?,?)", (meeting_id, task_id, timestamp))
+                db.execute("UPDATE meeting_participants SET last_seen_at=? WHERE meeting_id=? AND participant_id=? AND left_at=''", (timestamp, meeting_id, participant_id))
+                snapshot = meeting_snapshot(db, meeting_id, user["id"], participant_id)
+            self.send_json({"participant_id": participant_id, "meeting": snapshot})
+        except MeetingError as exc:
+            self.send_json({"error": str(exc)}, exc.status)
+        except sqlite3.IntegrityError:
+            self.send_json({"error": "Meeting update conflicted with an existing record. Please refresh and retry."}, 409)
+
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/api/auth/status":
             self.send_json(auth_state(self)); return
+        user = None
         if path.startswith("/api/") and path != "/api/health":
-            if not self.api_user(): return
+            user = self.api_user()
+            if not user: return
+        if path == "/api/meetings":
+            self.send_json(self.meeting_list(user["id"])); return
+        meeting_match = re.fullmatch(r"/api/meetings/([0-9a-fA-F-]{36})", path)
+        if meeting_match:
+            participant_id = parse_qs(urlparse(self.path).query).get("participant_id", [""])[0]
+            try:
+                with connect() as db:
+                    snapshot = meeting_snapshot(db, meeting_match.group(1), user["id"], participant_id, touch=True)
+                self.send_json(snapshot)
+            except MeetingError as exc:
+                self.send_json({"error": str(exc)}, exc.status)
+            return
         if path == "/api/status":
             models = model_tags()
             with connect() as db:
@@ -1320,11 +1569,13 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in {"/api/auth/setup", "/api/auth/login", "/api/auth/logout"}:
             self.do_auth_post(path); return
-        if not self.api_user(): return
+        user = self.api_user()
+        if not user: return
         if not auth_origin_ok(self):
             self.close_connection = True
             self.send_json({"error": "Cross-origin or origin-less state-changing requests are blocked."}, 403); return
-        if path not in {"/api/tasks", "/api/settings/model", "/api/settings/provider"}:
+        is_meeting_route = path in {"/api/meetings", "/api/meetings/join"} or bool(re.fullmatch(r"/api/meetings/[0-9a-fA-F-]{36}/(join|messages|leave|end|controls|host)", path))
+        if path not in {"/api/tasks", "/api/settings/model", "/api/settings/provider"} and not is_meeting_route:
             self.send_json({"error": "Not found"}, 404); return
         try:
             data = self.read_json()
@@ -1332,6 +1583,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": str(exc)}, 400); return
         if not isinstance(data, dict):
             self.send_json({"error": "Request body must be a JSON object."}, 400); return
+        if is_meeting_route:
+            self.meeting_post(path, user, data); return
         if path == "/api/settings/provider":
             requested = data.get("provider")
             if not isinstance(requested, str) or requested not in AI_PROVIDERS:

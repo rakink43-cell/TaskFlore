@@ -46,6 +46,7 @@ class ApiTest(unittest.TestCase):
 
     def setUp(self):
         with app.connect() as db:
+            db.execute("DELETE FROM meetings")
             db.execute("DELETE FROM tasks")
 
     def call(self, path, method="GET", payload=None, headers=None, authenticated=True):
@@ -646,6 +647,65 @@ with app.connect() as db:
             self.assertNotIn("hidden", shown)
         finally:
             app.OLLAMA_URL = previous
+
+    def test_meeting_lifecycle_persists_presence_chat_and_explicit_summary(self):
+        status, created = self.call("/api/meetings", "POST", {"title": "Weekly planning", "display_name": "Host"})
+        self.assertEqual(status, 201)
+        meeting = created["meeting"]
+        meeting_id, host_id, code = meeting["id"], created["participant_id"], meeting["join_code"]
+        self.assertFalse(meeting["audio"]["group_audio_available"])
+        self.assertEqual(meeting["participants"][0]["display_name"], "Host")
+
+        salt, digest = app.password_record("another-test-passphrase-long")
+        with app.connect() as db:
+            cursor = db.execute("INSERT INTO auth_users(username,password_salt,password_hash,iterations,role,created_at) VALUES('attendee',?,?,?,'admin',?)", (salt, digest, app.PASSWORD_ITERATIONS, app.now()))
+            attendee_id = cursor.lastrowid
+        token, _ = app.create_session(attendee_id)
+
+        def attendee_call(path, method="GET", payload=None):
+            data = None if payload is None else json.dumps(payload).encode()
+            request = Request(self.base + path, data=data, method=method, headers={"Content-Type": "application/json", "Origin": self.base, "Cookie": f"{app.SESSION_COOKIE}={token}"})
+            with urlopen(request, timeout=5) as response:
+                return response.status, json.loads(response.read())
+
+        status, joined = attendee_call("/api/meetings/join", "POST", {"join_code": code.lower(), "display_name": "Guest"})
+        self.assertEqual(status, 200)
+        guest_id = joined["participant_id"]
+        self.assertEqual(len(joined["meeting"]["participants"]), 2)
+        self.assertTrue(next(person for person in joined["meeting"]["participants"] if person["participant_id"] == host_id)["is_host"])
+        status, _ = attendee_call(f"/api/meetings/{meeting_id}/messages", "POST", {"participant_id": guest_id, "kind": "chat", "body": "We should review the launch checklist."})
+        self.assertEqual(status, 200)
+        attendee_call(f"/api/meetings/{meeting_id}/messages", "POST", {"participant_id": guest_id, "kind": "decision", "body": "Launch review is Friday."})
+        attendee_call(f"/api/meetings/{meeting_id}/messages", "POST", {"participant_id": guest_id, "kind": "action", "body": "Prepare checklist", "assigned_to": "Guest"})
+        attendee_call(f"/api/meetings/{meeting_id}/controls", "POST", {"participant_id": guest_id, "mic_enabled": True, "speaking": True})
+        guest_room = attendee_call(f"/api/meetings/{meeting_id}?participant_id={guest_id}")[1]
+        guest = next(person for person in guest_room["participants"] if person["participant_id"] == guest_id)
+        self.assertTrue(guest["mic_enabled"])
+        self.assertTrue(guest["speaking"])
+        self.assertEqual(len(guest_room["messages"]), 3)
+        with self.assertRaises(Exception):
+            attendee_call(f"/api/meetings/{meeting_id}/end", "POST", {"participant_id": guest_id})
+
+        status, ended = self.call(f"/api/meetings/{meeting_id}/end", "POST", {"participant_id": host_id})
+        self.assertEqual(status, 200)
+        summary = ended["meeting"]["summary"]
+        self.assertEqual(summary["duration_seconds"], ended["meeting"]["duration_seconds"])
+        self.assertIn("Launch review is Friday.", summary["decisions"])
+        self.assertEqual(summary["assigned_tasks"][0], {"task": "Prepare checklist", "assigned_to": "Guest"})
+        self.assertIn("We should review the launch checklist.", summary["key_points"])
+        self.assertIn("No audio was recorded or transcribed", summary["source_note"])
+        self.assertFalse(ended["meeting"]["join_code"])
+
+    def test_meeting_host_request_is_queued_as_existing_manager_chat_task(self):
+        _, created = self.call("/api/meetings", "POST", {"title": "Design review"})
+        meeting = created["meeting"]
+        _, response = self.call(f"/api/meetings/{meeting['id']}/host", "POST", {"participant_id": created["participant_id"], "prompt": "Use the recorded design risks to suggest a follow-up."})
+        request = response["meeting"]["host_requests"][0]
+        with app.connect() as db:
+            task = db.execute("SELECT task_type,employee,status,prompt FROM tasks WHERE id=?", (request["id"],)).fetchone()
+        self.assertEqual((task["task_type"], task["employee"], task["status"]), ("manager_chat", "pm", "queued"))
+        self.assertIn("recorded notes only", task["prompt"])
+        self.assertNotIn("audio", task["prompt"].lower())
 
 
 if __name__ == "__main__":
