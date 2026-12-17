@@ -225,6 +225,7 @@ function render(){
  const selection=focusId&&typeof focused.selectionStart==='number'?[focused.selectionStart,focused.selectionEnd]:null;
  gate.hidden=true;appShell.style.display='';
  appShell.classList.toggle('home-mode',['home','office','reports','meeting'].includes(state.page));
+ appShell.classList.toggle('landing-mode',state.page==='home');
  $('#logout-button').hidden=false;$('#crumb-page').textContent=labels[state.page]||'Home';
  $$('.nav-item[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===state.page));
  content.innerHTML=state.page==='home'?homePage():state.page==='office'?myOfficePage():state.page==='reports'?reportsPage():state.page==='meeting'?meetingPage():state.page==='tasks'?tasksPage():state.page==='employees'?employeesPage():state.page==='settings'?settingsPage():unavailablePage(state.page);
