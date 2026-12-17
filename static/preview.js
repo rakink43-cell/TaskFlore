@@ -41,10 +41,11 @@
     execution_health:{thread_alive:false,current_task_id:'',heartbeat_at:now(),last_error:'Preview mode does not connect an execution worker.'}
   };
 
+  const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input, init={}) => {
     const raw = typeof input === 'string' ? input : input.url;
     const url = new URL(raw, location.href);
-    if (!url.pathname.startsWith('/api/')) return fetch.bind(window)(input, init);
+    if (!url.pathname.startsWith('/api/')) return nativeFetch(input, init);
     const method = (init.method || 'GET').toUpperCase();
     const path = url.pathname;
     if (path === '/api/auth/status') return json({setup_required:false,authenticated:true,user:{username:'preview',role:'admin'}});
