@@ -51,7 +51,11 @@
     if (path === '/api/auth/status') return json({setup_required:false,authenticated:true,user:{username:'preview',role:'admin'}});
     if (path === '/api/auth/logout') return json({ok:true});
     if (path === '/api/tasks' && method === 'GET') return json(tasks);
-    if (path === '/api/employees') return json(employeeRows);
+    if (path === '/api/employees') return json(url.searchParams.has('limit') ? {items:employeeRows,total:employeeRows.length,offset:Number(url.searchParams.get('offset')||0),limit:Number(url.searchParams.get('limit')||100)} : employeeRows);
+    if (path === '/api/projects' || path === '/api/automations' || path === '/api/workflows') return json([]);
+    if (path === '/api/memory') return json({items:[],total:0});
+    if (path === '/api/system/monitor') return json({preview:true,database:'unavailable',worker:'unavailable',scheduler:'unavailable',ai:{status:'unavailable'},task_counts:{},recent_failures:[]});
+    if (path === '/api/meetings/media') return json({preview:true,provider:'none',status:'unconfigured',audio_video_available:false});
     if (path === '/api/status') return json(status);
     if (path === '/api/meetings' && method === 'GET') return json([]);
     if (path === '/api/meetings' && method === 'POST') return json({error:'Meeting creation is unavailable in browser-only preview mode.'},501);
@@ -71,10 +75,9 @@
       }
       return json(task || {ok:true});
     }
-    if (path === '/api/settings/provider' || path === '/api/settings/model') return json({ok:true,preview:true});
     if (path === '/api/health') return json({ok:true,preview:true});
     if (path.startsWith('/api/meetings/')) return json({error:'Joining or managing meetings is unavailable in browser-only preview mode.'},501);
-    return json({ok:true,preview:true});
+    return json({error:'This feature is unavailable in browser-only preview mode; no server data was changed.'},501);
   };
 
   window.addEventListener('beforeunload', save);

@@ -25,14 +25,16 @@ function curve(parent,points,r,mat){
  const mesh=new THREE.Mesh(new THREE.TubeGeometry(path,40,r,8,false),mat);parent.add(mesh);return mesh;
 }
 function makeAvatar(host){
- if(instances.has(host))return;
+ if(instances.has(host)||host.dataset.webglFailed==='1')return;
+ host.classList.add('is-loading');
  const scene=new THREE.Scene();scene.background=null;
  const camera=new THREE.PerspectiveCamera(32,1,.1,100);camera.position.set(0,1.48,8.4);camera.lookAt(0,1.42,0);
  const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});
  renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.7));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.25;
  renderer.domElement.setAttribute('aria-label','Animated three-dimensional TaskFlore AI Manager');
  renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';
- host.replaceChildren(renderer.domElement);
+ host.appendChild(renderer.domElement);
+ host.classList.remove('is-loading','is-fallback');host.classList.add('is-webgl');
  const hemi=new THREE.HemisphereLight(0xb9d8ff,0x10133b,2.1);scene.add(hemi);
  const key=new THREE.DirectionalLight(0xffe9f2,3.1);key.position.set(-3,5,5);scene.add(key);
  const rim=new THREE.PointLight(0x168cff,38,12);rim.position.set(2,2.8,-1);scene.add(rim);
@@ -116,18 +118,20 @@ function makeAvatar(host){
  avatar.scale.setScalar(.94);avatar.position.y=-.5;
  const resize=()=>{const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
  const ro=new ResizeObserver(resize);ro.observe(host);resize();
- let frame=0,raf=0,visible=true,last=0;
- const tick=(now)=>{raf=requestAnimationFrame(tick);if(!visible||now-last<32)return;last=now;frame+=.032;
-  if(!reducedMotion){avatar.position.y=-.5+Math.sin(frame*1.15)*.035;avatar.rotation.y=Math.sin(frame*.42)*.035;head.rotation.y=Math.sin(frame*.65)*.045;head.rotation.z=Math.sin(frame*.8)*.018;
+ let frame=0,raf=0,visible=true,last=0,staticRendered=false;
+ const tick=(now)=>{raf=requestAnimationFrame(tick);if(!visible)return;if(reducedMotion){if(!staticRendered){renderer.render(scene,camera);staticRendered=true}return}if(now-last<32)return;last=now;frame+=.032;
+  const mode=host.dataset.state||'idle';
+  if(!reducedMotion){avatar.position.y=-.5+Math.sin(frame*(mode==='listening'?1.5:1.15))*(mode==='listening'?.025:.035);avatar.rotation.y=Math.sin(frame*.42)*.035;head.rotation.y=Math.sin(frame*.65)*.045;head.rotation.z=mode==='listening'?.055+Math.sin(frame*.9)*.025:Math.sin(frame*.8)*.018;
    const blink=Math.sin(frame*.72)>0.995;blinkGroups.forEach(g=>g.scale.y=blink ? .12 : 1);
-   mouth.scale.y=host.closest('.is-speaking') ? (.8+Math.abs(Math.sin(frame*10))*.9) : 1;
+   mouth.scale.y=mode==='speaking' ? (.8+Math.abs(Math.sin(frame*10))*.9) : 1;
   }
   renderer.render(scene,camera);
  };
  const io=new IntersectionObserver(es=>{visible=es[0]?.isIntersecting??true});io.observe(host);
  raf=requestAnimationFrame(tick);
- const dispose=()=>{cancelAnimationFrame(raf);ro.disconnect();io.disconnect();scene.traverse(o=>{o.geometry?.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});renderer.dispose();renderer.domElement.remove();instances.delete(host);};
+ const dispose=()=>{cancelAnimationFrame(raf);ro.disconnect();io.disconnect();scene.traverse(o=>{o.geometry?.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});renderer.dispose();renderer.domElement.remove();host.classList.remove('is-webgl','is-loading');instances.delete(host);};
+ renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();host.dataset.webglFailed='1';dispose();host.classList.add('is-fallback')},{once:true});
  instances.set(host,{dispose});
 }
-function scan(root=document){root.querySelectorAll?.('[data-tf-avatar]').forEach(host=>{try{makeAvatar(host)}catch(error){console.error('TaskFlore 3D Manager failed to initialize:',error);host.innerHTML='<span class="tf-avatar-error">3D AI Manager could not start. Check WebGL support and network access.</span>';}})}
+function scan(root=document){root.querySelectorAll?.('[data-tf-avatar]').forEach(host=>{try{makeAvatar(host)}catch(error){console.warn('TaskFlore 3D Manager unavailable; retaining the holographic image fallback.',error);host.dataset.webglFailed='1';host.classList.remove('is-loading','is-webgl');host.classList.add('is-fallback');if(!host.querySelector('.tf-avatar-error')){const notice=document.createElement('span');notice.className='tf-avatar-error';notice.textContent='Animated 3D unavailable; showing the holographic image.';host.appendChild(notice)}}})}
 scan();new MutationObserver(()=>{for(const [node,instance] of instances){if(!node.isConnected)instance.dispose();}scan();}).observe(document.documentElement,{childList:true,subtree:true});
