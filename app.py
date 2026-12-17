@@ -1765,6 +1765,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404); return
         mime = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml"}.get(file.suffix, "application/octet-stream")
         body = file.read_bytes()
+        if path == "/preview.js":
+            # Public static Pages defaults to the isolated sample demo. The Python
+            # application serves the same shell with the real authenticated API.
+            body = body.replace(b"window.TASKFLORE_PREVIEW = window.TASKFLORE_PREVIEW ?? true;", b"window.TASKFLORE_PREVIEW = false;")
         self.send_response(200); self.send_header("Content-Type", mime); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-cache"); self.end_headers(); self.wfile.write(body)
 
     def do_auth_post(self, path: str) -> None:

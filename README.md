@@ -2,6 +2,12 @@
 
 TaskFlore is a local-first AI-workforce application with a dependency-free responsive PWA, cinematic Home and My Office workspaces, a persistent Virtual Meeting Room for authenticated participants, a queue-backed Project Manager chat, data-derived daily reports, agenda-driven bounded team workflows, Python HTTP API, SQLite queue, one persistent worker, Ollama/OpenAI-compatible inference, approval-gated repository development, and public-source research across its built-in and user-managed employee profiles. Meeting text, presence, decisions, assigned tasks, and duration are persisted; mic permission and a local activity meter are available, but group audio/video is not connected. Manager replies require a reachable configured model; no audio transcript or generated meeting summary is claimed. No required Python or JavaScript package installs.
 
+## Holographic office interface and public preview
+
+The static PWA has in-app views for Home, My Office, Analytics/Reports, Meeting Room, Tasks, AI Employees, Projects, Persistent Memory, Automation, Workflow Center, Security & Monitoring, and Settings. A shared responsive navigation and `static/theme.css` apply the navy/cyan/violet glass interface across these existing views; the Home, Office, and Meeting Room continue using the same manager avatar asset and existing low-power Three.js option. Existing browser reduced-motion support remains, with shared transition/animation reduction. The original APIs, SQLite storage, task queue, employee profiles, approvals, meeting controls, and auth implementation have not been replaced by a demo app.
+
+The dedicated public showcase remains a **read-only, browser-only demo**: it labels its seeded records as samples, intercepts API reads locally, and rejects task submission and task-control writes with HTTP 501 messages. It does not expose backend data or execute jobs. The real authenticated Python application and its server-side authorization code remain available outside that static showcase mode. The existing view model does not include separate Departments, Notifications, Account/Profile, or Security Center routes; those have not been fabricated as pages or represented with invented backend data. Static Pages assets have no package build step; deploy the `static/` directory as-is.
+
 ## Run locally
 
 Requirements: Python 3.10+ and Git. An AI server is optional to start the application; model-backed tasks need the selected Ollama or OpenAI-compatible provider to be configured and reachable.

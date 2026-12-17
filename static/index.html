@@ -3,35 +3,48 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#080c1c"><meta name="description" content="Your autonomous AI workforce. Coordinate specialist work in a private, local-first TaskFlore office.">
-  <link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/styles.css?v=phase2-fullbody-20261217">
+  <link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/styles.css?v=office-redesign-20261217"><link rel="stylesheet" href="/theme.css?v=office-redesign-20261217">
   <title>TaskFlore — AI Workforce</title>
 </head>
 <body>
+<a class="skip-link" href="#content">Skip to workspace content</a>
 <div class="app-shell" id="app-shell">
   <aside class="sidebar" id="sidebar">
-    <a class="brand" href="#home" aria-label="TaskFlore home"><span class="brand-mark">✿</span><span class="brand-wordmark">TaskFlore<span class="brand-dot">.</span><small>Your Autonomous AI Workforce</small></span></a>
+    <a class="brand" href="#home" aria-label="TaskFlore home"><span class="brand-mark">✿</span><span class="brand-wordmark">TaskFlore<span class="brand-dot">.</span><small>AI WORKSPACE</small></span></a>
     <div class="workspace-label">WORKSPACE</div>
     <nav class="nav" aria-label="Main navigation">
       <button class="nav-item active" data-page="home"><span class="nav-icon">⌂</span>Home</button>
       <button class="nav-item" data-page="office"><span class="nav-icon">▣</span>My Office</button>
-      <button class="nav-item" data-page="reports"><span class="nav-icon">▤</span>Reports</button>
       <button class="nav-item" data-page="meeting"><span class="nav-icon">◉</span>Meeting Room</button>
+      <button class="nav-item" data-page="employees"><span class="nav-icon">♧</span>AI Employees</button>
+      <button class="nav-item" data-page="tasks"><span class="nav-icon">▤</span>Tasks</button>
+      <button class="nav-item" data-page="reports"><span class="nav-icon">▥</span>Analytics</button>
+      <details class="nav-more">
+        <summary class="nav-more-trigger">More <span aria-hidden="true">⌄</span></summary>
+        <div class="nav-more-panel" aria-label="More workspace pages">
+          <button class="nav-item" data-page="projects"><span class="nav-icon">▧</span>Projects</button>
+          <button class="nav-item" data-page="workflows"><span class="nav-icon">⑂</span>Workflows</button>
+          <button class="nav-item" data-page="automations"><span class="nav-icon">⟳</span>Automation</button>
+          <button class="nav-item" data-page="memory"><span class="nav-icon">◈</span>Memory</button>
+          <button class="nav-item" data-page="monitoring"><span class="nav-icon">⬡</span>Security &amp; Monitor</button>
+          <button class="nav-item" data-page="settings"><span class="nav-icon">⚙</span>Settings</button>
+        </div>
+      </details>
     </nav>
     <div class="sidebar-bottom">
-      <div class="local-card"><div class="local-card-icon">⌘</div><div><strong>Private by default</strong><small>Your work stays on this server</small></div><span class="pulse"></span></div>
-      <button class="nav-item" data-page="settings"><span class="nav-icon">⚙</span>Settings</button>
-      <div class="profile"><div class="avatar user-avatar">Y</div><div><strong>Your workspace</strong><small>Local instance</small></div><span class="more">···</span></div>
+      <div class="local-card"><div class="local-card-icon">✦</div><div><strong>Public demo</strong><small>Sample data · no live jobs</small></div><span class="pulse"></span></div>
+      <div class="profile"><div class="avatar user-avatar" id="workspace-avatar">D</div><div><strong id="workspace-name">Demo workspace</strong><small id="workspace-subtitle">Browser-only preview</small></div><span class="more">···</span></div>
     </div>
   </aside>
   <main class="main">
-    <header class="topbar"><button class="mobile-menu" id="menu-toggle" aria-label="Toggle navigation">☰</button><div class="crumb">Workspace <span>/</span> <b id="crumb-page">Home</b></div><div class="top-actions"><div class="system-pill" id="system-pill"><span class="system-dot"></span><span>Checking system…</span></div><button class="button button-quiet button-small" id="logout-button" hidden>Log out</button><button class="icon-button" id="theme-toggle" aria-label="Toggle dark mode">◐</button><div class="avatar top-avatar">Y</div></div></header>
+    <header class="topbar"><button class="mobile-menu" id="menu-toggle" aria-label="Toggle navigation">☰</button><div class="crumb">Workspace <span>/</span> <b id="crumb-page">Home</b></div><div class="top-actions"><div class="system-pill" id="system-pill"><span class="system-dot"></span><span>Preview data</span></div><span class="demo-mode-chip" id="demo-mode-chip"><i></i> Demo Mode</span><button class="button button-quiet button-small" id="logout-button" hidden>Log out</button><button class="icon-button" id="theme-toggle" aria-label="Toggle dark appearance" title="Toggle dark appearance">◐</button><div class="avatar top-avatar" id="top-avatar" aria-label="Workspace">D</div></div></header>
     <section class="content" id="content"></section>
   </main>
 </div>
 <div class="auth-gate" id="auth-gate" hidden></div>
 <div class="toast" id="toast" role="status"></div>
-<script src="/preview.js" defer></script>
-<script src="/app.js?v=phase2-fullbody-20261217" defer></script>
-<script type="module" src="/avatar3d.js?v=phase2-fullbody-20261217"></script>
+<script src="/preview.js?v=office-redesign-20261217" defer></script>
+<script src="/app.js?v=office-redesign-20261217" defer></script>
+<script type="module" src="/avatar3d.js?v=office-redesign-20261217"></script>
 </body>
 </html>

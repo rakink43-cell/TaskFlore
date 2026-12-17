@@ -1,2 +1,2 @@
-TaskFlore browser-only preview build
-Dedicated showcase Pages deployment trigger
+TaskFlore holographic office preview · 2026-12-17
+Dedicated showcase Cloudflare Pages preview deployment trigger

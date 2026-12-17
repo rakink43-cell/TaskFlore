@@ -1,9 +1,11 @@
+window.TASKFLORE_PREVIEW = window.TASKFLORE_PREVIEW ?? true;
 (() => {
-  // Temporary public demo mode: mock API only; no real account or server data is accessed.
+  if (!window.TASKFLORE_PREVIEW) return;
+  // Static showcase mode: mock API only; no real account or server data is accessed.
 
   const banner = document.createElement('div');
   banner.id = 'taskflore-preview-banner';
-  banner.textContent = 'PUBLIC DEMO MODE · Sample workspace · Login paused · No real AI jobs, files, meetings, or deployments are executed';
+  banner.textContent = 'READ-ONLY DEMO · Sample workspace · Login paused · Write actions are disabled · No live AI jobs, files, meetings, or deployments';
   Object.assign(banner.style, {
     position:'fixed', top:'0', left:'0', right:'0', zIndex:'99999',
     padding:'9px 14px', background:'#18264d', color:'#eaf2ff',
@@ -28,12 +30,8 @@
     {id:'demo-003',title:'Prepare a repository improvement proposal',prompt:'Review the current app structure and propose a small accessibility improvement.',employee:'developer',status:'awaiting_review',created_at:ago(38),updated_at:ago(25),result:'Sample proposal only. In a real workspace, inspect each changed file and approve before any write.',error:'',requires_approval:false,task_type:'development',repo_url:'',proposal:{summary:'Example review checkpoint',files:[{path:'static/example.css',content:'/* Sample only — no file has been changed. */'}]},logs:[]},
     {id:'demo-004',title:'Draft a launch content plan',prompt:'Create a short launch content plan for TaskFlore.',employee:'marketing',status:'running',created_at:ago(12),updated_at:ago(2),result:'',error:'',requires_approval:false,task_type:'general',repo_url:'',logs:[]}
   ];
-  let tasks;
-  try { tasks = JSON.parse(localStorage.getItem('taskflore-preview-tasks') || 'null'); } catch {}
-  if (!Array.isArray(tasks)) tasks = demoTasks;
-  const save = () => localStorage.setItem('taskflore-preview-tasks', JSON.stringify(tasks));
+  const tasks = demoTasks;
   const json = (data, status=200) => new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json'}});
-  const readBody = init => { try { return JSON.parse(init?.body || '{}'); } catch { return {}; } };
   const status = {
     worker:'idle',
     ai:{id:'preview',label:'Preview model',model:'sample-model',models:['sample-model'],model_available:false,reachable:false,endpoint:'Preview only',api_key_configured:false,timeout_seconds:240,retries:2},
@@ -45,10 +43,11 @@
     const raw = typeof input === 'string' ? input : input.url;
     const url = new URL(raw, location.href);
     if (!url.pathname.startsWith('/api/')) return nativeFetch(input, init);
-    const method = (init.method || 'GET').toUpperCase();
+    const method = (init.method || input?.method || 'GET').toUpperCase();
     const path = url.pathname;
+    if (method !== 'GET') return json({error:'This public sample preview is read-only. No data or server state was changed.'},501);
     if (path === '/api/auth/status') return json({setup_required:false,authenticated:true,user:{username:'preview',role:'admin'}});
-    if (path === '/api/auth/logout') return json({ok:true});
+    if (path === '/api/auth/logout') return json({error:'Authentication is disabled in the public sample preview.'},501);
     if (path === '/api/tasks' && method === 'GET') return json(tasks);
     if (path === '/api/employees') return json(url.searchParams.has('limit') ? {items:employeeRows,total:employeeRows.length,offset:Number(url.searchParams.get('offset')||0),limit:Number(url.searchParams.get('limit')||100)} : employeeRows);
     if (path === '/api/projects' || path === '/api/automations' || path === '/api/workflows') return json([]);
@@ -58,26 +57,11 @@
     if (path === '/api/status') return json(status);
     if (path === '/api/meetings' && method === 'GET') return json([]);
     if (path === '/api/meetings' && method === 'POST') return json({error:'Meeting creation is unavailable in browser-only preview mode.'},501);
-    if (path === '/api/tasks' && method === 'POST') {
-      const body = readBody(init);
-      const task = {id:'preview-'+Date.now(),title:(body.prompt||'New sample task').slice(0,72),prompt:body.prompt||'',employee:'pm',status:'queued',created_at:now(),updated_at:now(),result:'Preview only: this request is saved in this browser demo. No AI model or background worker is connected.',error:'',requires_approval:false,task_type:body.task_type||'general',repo_url:body.repo_url||'',logs:[]};
-      tasks.unshift(task); save(); return json(task);
-    }
-    if (path.startsWith('/api/tasks/') && method === 'PATCH') {
-      const id = path.split('/').pop(), body = readBody(init), task = tasks.find(t=>t.id===id);
-      if (task) {
-        if (body.action === 'cancel') task.status='cancelled';
-        else if (body.action === 'retry') task.status='queued';
-        else if (body.action === 'approve') task.status='queued';
-        else if (body.action === 'apply') { task.status='completed'; task.result='Preview only: no files were written or tests executed.'; }
-        task.updated_at=now(); save();
-      }
-      return json(task || {ok:true});
-    }
+    if (path === '/api/tasks' && method === 'POST') return json({error:'Task submission is unavailable in this read-only browser demo. No task was created and no worker is connected.'},501);
+    if (path.startsWith('/api/tasks/') && method === 'PATCH') return json({error:'Task controls are unavailable in this read-only browser demo. No approval, cancellation, retry, file write, or test was performed.'},501);
     if (path === '/api/health') return json({ok:true,preview:true});
     if (path.startsWith('/api/meetings/')) return json({error:'Joining or managing meetings is unavailable in browser-only preview mode.'},501);
     return json({error:'This feature is unavailable in browser-only preview mode; no server data was changed.'},501);
   };
 
-  window.addEventListener('beforeunload', save);
 })();

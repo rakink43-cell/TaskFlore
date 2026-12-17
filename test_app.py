@@ -279,7 +279,10 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call("/api/health")[1], {"ok": True})
         with urlopen(self.base + "/", timeout=3) as response:
             self.assertIn("text/html", response.headers["Content-Type"])
-            self.assertIn(b"TaskFlore", response.read())
+            shell = response.read()
+            self.assertIn(b"TaskFlore", shell)
+            self.assertIn(b"/theme.css?", shell)
+            self.assertIn(b"Skip to workspace content", shell)
             self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
             self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
             self.assertNotIn("frame-ancestors", response.headers["Content-Security-Policy"])
@@ -288,6 +291,9 @@ class ApiTest(unittest.TestCase):
             self.assertIn("https://unpkg.com", policy)
             self.assertIn("style-src 'self' 'unsafe-inline'", policy)
             self.assertIn("img-src 'self' data: blob:", policy)
+        with urlopen(self.base + "/preview.js?test=1", timeout=3) as response:
+            preview_script = response.read()
+            self.assertIn(b"window.TASKFLORE_PREVIEW = false;", preview_script)
         with urlopen(self.base + "/api/health", timeout=3) as response:
             self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
 
