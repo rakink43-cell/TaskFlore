@@ -1,6 +1,6 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 
-const instances = new WeakMap();
+const instances = new Map();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function roundedBox(w,h,d,r,material,x=0,y=0,z=0){
@@ -116,8 +116,8 @@ function makeAvatar(host){
  let frame=0,raf=0,visible=true,last=0;
  const tick=(now)=>{raf=requestAnimationFrame(tick);if(!visible||now-last<32)return;last=now;frame+=.032;
   if(!reducedMotion){avatar.position.y=-.5+Math.sin(frame*1.15)*.035;avatar.rotation.y=Math.sin(frame*.42)*.035;head.rotation.y=Math.sin(frame*.65)*.045;head.rotation.z=Math.sin(frame*.8)*.018;
-   const blink=Math.sin(frame*.72)>0.995;blinkGroups.forEach(g=>g.scale.y=blink?.12:1);
-   mouth.scale.y=host.classList.contains('is-speaking')?(.8+Math.abs(Math.sin(frame*10))*.9):1;
+   const blink=Math.sin(frame*.72)>0.995;blinkGroups.forEach(g=>g.scale.y=blink ? .12 : 1);
+   mouth.scale.y=host.closest('.is-speaking') ? (.8+Math.abs(Math.sin(frame*10))*.9) : 1;
   }
   renderer.render(scene,camera);
  };
@@ -127,4 +127,4 @@ function makeAvatar(host){
  instances.set(host,{dispose});
 }
 function scan(root=document){root.querySelectorAll?.('[data-tf-avatar]').forEach(makeAvatar);}
-scan();new MutationObserver(()=>scan()).observe(document.documentElement,{childList:true,subtree:true});
+scan();new MutationObserver(()=>{for(const [node,instance] of instances){if(!node.isConnected)instance.dispose();}scan();}).observe(document.documentElement,{childList:true,subtree:true});
