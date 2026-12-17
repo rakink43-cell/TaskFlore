@@ -342,3 +342,57 @@
 .tf-lobby-role{position:absolute;z-index:4;left:3%;bottom:20%;display:flex;align-items:center;gap:9px;padding:9px 12px;border:1px solid rgba(105,146,255,.42);border-radius:12px;background:rgba(12,24,62,.72);color:#7ce4ff;backdrop-filter:blur(16px)}
 .tf-lobby-role span{display:grid;gap:3px}.tf-lobby-role b{color:#eef2ff;font-size:9px}.tf-lobby-role small{color:#9cadd0;font-size:8px}
 @media(max-width:760px){.tf-meeting-lobby-hero{grid-template-columns:1fr;gap:4px;padding:17px 14px}.tf-meeting-lobby-copy{padding:6px 4px}.tf-meeting-lobby-stage{min-height:300px}.tf-lobby-avatar{width:min(68%,270px);height:280px}.tf-lobby-avatar .tf-avatar3d{min-height:280px}.tf-lobby-greeting{top:7%;right:0;width:47%;padding:9px}.tf-lobby-role{left:0;bottom:17%;padding:7px 9px}}
+
+
+/* TaskFlore visual rebuild v2 — enforce the supplied holographic reference across all three rooms */
+.tf-home{background:radial-gradient(ellipse at 72% 28%,rgba(30,89,225,.12),transparent 42%),linear-gradient(180deg,#050a1b 0%,#070d25 60%,#090d24 100%)}
+.tf-home-nav{position:relative;z-index:12;min-height:68px;padding:10px 20px;border-radius:18px;background:rgba(5,11,32,.82)!important;border:1px solid rgba(104,139,255,.3)!important;box-shadow:0 12px 38px #02061788,inset 0 1px #ffffff12!important}
+.tf-home-nav nav{padding:5px;border:1px solid rgba(108,130,228,.22);border-radius:15px;background:rgba(10,18,49,.72)}
+.tf-home-nav nav button{border-radius:11px}
+.tf-home-nav nav button.is-active{background:linear-gradient(110deg,#6028ed,#315fe8);box-shadow:0 0 22px #623cff66,inset 0 1px #ffffff30}
+.tf-hero{max-width:1500px;min-height:610px;grid-template-columns:minmax(340px,.88fr) minmax(480px,1.12fr);gap:clamp(16px,2.4vw,38px);padding:22px 0 18px}
+.tf-hero-copy{padding-left:clamp(8px,2vw,28px)}
+.tf-hero h1{font-size:clamp(50px,5.6vw,82px);line-height:.98;letter-spacing:-.068em}
+.tf-hero h1 span{background:linear-gradient(100deg,#8c55ff 5%,#5559ff 55%,#39caff 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tf-manager-stage{position:relative;min-height:590px;isolation:isolate;overflow:hidden;border-radius:30px 30px 18px 18px;background:radial-gradient(ellipse at 50% 76%,rgba(20,122,255,.25),transparent 42%),radial-gradient(ellipse at 50% 40%,rgba(48,70,178,.16),transparent 65%),linear-gradient(180deg,rgba(8,17,47,.28),rgba(5,11,31,.55));border:1px solid rgba(80,128,255,.22);box-shadow:inset 0 0 85px rgba(24,74,183,.12),0 20px 55px #02061770}
+.tf-manager-stage:after{content:"";position:absolute;z-index:0;left:50%;bottom:8px;width:min(84%,520px);height:104px;transform:translateX(-50%) rotateX(68deg);border:3px solid rgba(51,196,255,.92);border-radius:50%;box-shadow:0 0 16px #24baff,0 0 44px #286affaa,inset 0 0 30px #24baff99;pointer-events:none}
+.tf-manager-stage:before{content:"";position:absolute;z-index:0;left:50%;bottom:22px;width:min(72%,440px);height:76px;transform:translateX(-50%) rotateX(68deg);border:2px solid rgba(153,91,255,.85);border-radius:50%;box-shadow:0 0 28px #804cff88,inset 0 0 25px #804cff55;pointer-events:none}
+.tf-manager-stage .tf-orbit{top:47%;width:min(86%,490px);opacity:.7}
+.tf-manager-stage .tf-orbit-two{top:48%;width:min(68%,390px);opacity:.8}
+.tf-stage-glow{z-index:0;bottom:3%;width:80%;height:42%;background:radial-gradient(ellipse,#19bfff66 0%,#3c58ff36 38%,#8c45ff20 56%,transparent 75%);filter:blur(25px)}
+.tf-manager-art{z-index:2;left:50%;bottom:24px;width:min(68%,460px);height:94%;max-height:560px;transform:translateX(-50%);display:flex;align-items:flex-end;justify-content:center;filter:drop-shadow(0 0 26px #279dff77) drop-shadow(0 0 48px #704bff55)}
+.tf-manager-art .tf-avatar3d{width:100%;height:100%;min-height:0;aspect-ratio:420/500}
+.tf-manager-art .tf-avatar-image .tf-avatar-reference{width:100%;height:100%;object-fit:contain;object-position:center bottom;mix-blend-mode:screen;-webkit-mask-image:radial-gradient(ellipse at 50% 47%,#000 62%,rgba(0,0,0,.94) 76%,transparent 99%);mask-image:radial-gradient(ellipse at 50% 47%,#000 62%,rgba(0,0,0,.94) 76%,transparent 99%)}
+.tf-manager-bubble{z-index:6;top:12%;right:2%;width:225px;background:rgba(12,25,69,.76);border:1px solid #648dffad;backdrop-filter:blur(22px);box-shadow:0 14px 42px #02061799,0 0 28px #4e70ff35}
+.tf-hero-report{z-index:6;top:29%;left:2%;width:205px;background:rgba(10,25,68,.78);border:1px solid #5498ff99;backdrop-filter:blur(22px);box-shadow:0 14px 42px #02061799,0 0 28px #267bff35}
+.tf-manager-role,.tf-manager-caption,.tf-stage-status{z-index:7;background:rgba(8,19,53,.78);border:1px solid rgba(105,153,255,.45);backdrop-filter:blur(20px);box-shadow:0 12px 32px #02061788}
+.tf-manager-role{right:3%;bottom:21%}
+.tf-manager-caption{left:3%;bottom:20px}
+.tf-stage-status{right:2%;bottom:20px}
+.tf-feature-strip{max-width:1500px;gap:12px}
+.tf-feature-strip article{min-height:96px;border-radius:18px;background:linear-gradient(145deg,rgba(17,31,76,.82),rgba(8,17,46,.82))!important;border:1px solid rgba(99,137,255,.38)!important;backdrop-filter:blur(22px);box-shadow:inset 0 1px #ffffff12,0 14px 30px #02061766!important}
+.tf-feature-strip article i{filter:drop-shadow(0 0 10px currentColor)}
+/* My Office — a cinematic hologram inside a glass-walled executive office */
+.tf-office-room{height:clamp(520px,56vw,680px);border-radius:26px;background:radial-gradient(ellipse at 50% 78%,rgba(14,130,255,.28),transparent 40%),linear-gradient(180deg,#101d48 0%,#142b5a 52%,#07132f 100%);box-shadow:0 28px 70px #02061799,inset 0 1px #ffffff18}
+.tf-office-room:after{content:"";position:absolute;z-index:0;left:50%;bottom:23px;width:min(68%,560px);height:100px;transform:translateX(-50%) rotateX(68deg);border:3px solid #35caff;border-radius:50%;box-shadow:0 0 18px #25baff,0 0 48px #286affaa,inset 0 0 30px #2ebaff88;pointer-events:none}
+.tf-office-manager{z-index:2;width:min(48%,560px);min-width:310px;bottom:-72px;filter:drop-shadow(0 0 34px #299dff88) drop-shadow(0 0 58px #764cff55)}
+.tf-office-manager .tf-avatar3d{min-height:560px}
+.tf-office-manager .tf-avatar-image .tf-avatar-reference{mix-blend-mode:screen;-webkit-mask-image:radial-gradient(ellipse at 50% 48%,#000 62%,rgba(0,0,0,.92) 78%,transparent 99%);mask-image:radial-gradient(ellipse at 50% 48%,#000 62%,rgba(0,0,0,.92) 78%,transparent 99%)}
+.tf-office-speech{z-index:5;top:12%;right:5%;width:min(300px,30%);padding:18px 20px;border-radius:18px 18px 5px 18px;background:rgba(12,27,73,.76);border:1px solid rgba(107,155,255,.72);backdrop-filter:blur(22px);box-shadow:0 16px 42px #02061788,0 0 26px #4e70ff33}
+.tf-room-brand,.tf-office-manager-label{z-index:5}
+.tf-office-desk{z-index:3;height:88px;background:linear-gradient(180deg,rgba(25,62,127,.96),#0d1c48 50%,#07112d);box-shadow:0 -10px 38px #1e9dff55,0 18px 25px #020617}
+/* Meeting Room — holographic host is the visual focal point, with real controls kept intact */
+.tf-meeting-lobby-hero{min-height:440px;grid-template-columns:.72fr 1.28fr;padding:24px 30px;border-radius:26px;background:radial-gradient(ellipse at 72% 68%,rgba(27,119,255,.24),transparent 46%),linear-gradient(120deg,rgba(9,21,57,.94),rgba(9,15,42,.86));border:1px solid rgba(96,145,255,.42);box-shadow:inset 0 1px #ffffff15,0 22px 55px #02061777;backdrop-filter:blur(22px)}
+.tf-meeting-lobby-stage{min-height:390px}
+.tf-lobby-avatar{width:min(65%,390px);height:370px;filter:drop-shadow(0 0 32px #279dff88) drop-shadow(0 0 48px #764cff55)}
+.tf-lobby-avatar .tf-avatar3d{min-height:370px}
+.tf-lobby-projector{bottom:4px;width:min(88%,500px);height:92px;border-width:3px;box-shadow:0 0 20px #25baff,0 0 46px #286aff99,inset 0 0 30px #804cff66}
+.tf-lobby-greeting,.tf-lobby-role{background:rgba(9,22,64,.8);border-color:rgba(110,155,255,.72);backdrop-filter:blur(22px);box-shadow:0 14px 36px #02061788,0 0 26px #4e70ff33}
+.tf-room-stage{min-height:520px;border-radius:22px;background:radial-gradient(ellipse at 50% 74%,rgba(20,124,255,.3),transparent 44%),linear-gradient(180deg,#101d48,#08132f);border:1px solid rgba(99,145,255,.38);box-shadow:inset 0 0 70px #245bff20,0 20px 50px #02061788}
+.tf-stage-rings{top:78%;width:min(75%,560px);height:160px;border-width:3px;box-shadow:0 0 20px #25baff,0 0 48px #286aff99,inset 0 0 30px #804cff66}
+.tf-stage-avatar.tf-stage-avatar-model{width:min(58%,440px);bottom:38px}
+.tf-stage-avatar-model .tf-avatar3d{min-height:460px}
+.tf-stage-avatar-model .tf-avatar-image .tf-avatar-reference{mix-blend-mode:screen;-webkit-mask-image:radial-gradient(ellipse at 50% 48%,#000 62%,rgba(0,0,0,.92) 78%,transparent 99%);mask-image:radial-gradient(ellipse at 50% 48%,#000 62%,rgba(0,0,0,.92) 78%,transparent 99%)}
+.tf-room-panel,.tf-room-chat,.tf-room-participants,.tf-room-create-card,.tf-room-card,.tf-meeting-lobby-copy{background:rgba(10,22,60,.72);border-color:rgba(103,143,255,.34);backdrop-filter:blur(20px)}
+@media(max-width:1050px){.tf-hero{grid-template-columns:minmax(290px,.86fr) minmax(390px,1.14fr)}.tf-manager-stage{min-height:530px}.tf-manager-art{width:min(72%,430px)}.tf-office-manager{width:min(54%,500px)}}
+@media(max-width:760px){.tf-home-nav{padding:9px 10px}.tf-hero{grid-template-columns:1fr;min-height:0;padding:8px 0 14px}.tf-manager-stage{min-height:500px;border-radius:22px}.tf-manager-art{width:min(78%,360px);height:88%;bottom:16px}.tf-manager-art .tf-avatar3d{min-height:0}.tf-manager-stage:after{width:88%;height:80px;bottom:3px}.tf-manager-stage:before{width:75%;height:60px;bottom:15px}.tf-hero-report{top:10px;left:8px;width:150px}.tf-manager-bubble{top:12px;right:8px;width:43%;font-size:10px}.tf-manager-role{right:8px;bottom:16%}.tf-manager-caption{left:8px;bottom:8px}.tf-stage-status{right:8px;bottom:8px}.tf-office-room{height:500px}.tf-office-manager{width:min(76%,370px);min-width:0;bottom:-58px}.tf-office-manager .tf-avatar3d{min-height:420px}.tf-office-speech{top:8%;right:3%;width:47%;padding:10px}.tf-office-room:after{width:88%;height:72px;bottom:10px}.tf-meeting-lobby-hero{grid-template-columns:1fr;gap:4px;padding:17px 14px}.tf-meeting-lobby-stage{min-height:330px}.tf-lobby-avatar{width:min(68%,280px);height:300px}.tf-lobby-avatar .tf-avatar3d{min-height:300px}.tf-lobby-projector{width:88%;height:70px}.tf-room-stage{min-height:420px}.tf-stage-avatar.tf-stage-avatar-model{width:78%;bottom:28px}.tf-stage-avatar-model .tf-avatar3d{min-height:360px}.tf-stage-rings{width:86%;height:110px;top:79%}}
