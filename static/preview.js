@@ -33,7 +33,7 @@
   try { tasks = JSON.parse(localStorage.getItem('taskflore-preview-tasks') || 'null'); } catch {}
   if (!Array.isArray(tasks)) tasks = demoTasks;
   const save = () => localStorage.setItem('taskflore-preview-tasks', JSON.stringify(tasks));
-  const json = data => new Response(JSON.stringify(data), {status:200,headers:{'Content-Type':'application/json'}});
+  const json = (data, status=200) => new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json'}});
   const readBody = init => { try { return JSON.parse(init?.body || '{}'); } catch { return {}; } };
   const status = {
     worker:'idle',
@@ -53,7 +53,8 @@
     if (path === '/api/tasks' && method === 'GET') return json(tasks);
     if (path === '/api/employees') return json(employeeRows);
     if (path === '/api/status') return json(status);
-    if (path === '/api/meetings') return json([]);
+    if (path === '/api/meetings' && method === 'GET') return json([]);
+    if (path === '/api/meetings' && method === 'POST') return json({error:'Meeting creation is unavailable in browser-only preview mode.'},501);
     if (path === '/api/tasks' && method === 'POST') {
       const body = readBody(init);
       const task = {id:'preview-'+Date.now(),title:(body.prompt||'New sample task').slice(0,72),prompt:body.prompt||'',employee:'pm',status:'queued',created_at:now(),updated_at:now(),result:'Preview only: this request is saved in this browser demo. No AI model or background worker is connected.',error:'',requires_approval:false,task_type:body.task_type||'general',repo_url:body.repo_url||'',logs:[]};
@@ -72,7 +73,7 @@
     }
     if (path === '/api/settings/provider' || path === '/api/settings/model') return json({ok:true,preview:true});
     if (path === '/api/health') return json({ok:true,preview:true});
-    if (path.startsWith('/api/meetings/')) return json({meeting:null,meetings:[],preview:true});
+    if (path.startsWith('/api/meetings/')) return json({error:'Joining or managing meetings is unavailable in browser-only preview mode.'},501);
     return json({ok:true,preview:true});
   };
 
