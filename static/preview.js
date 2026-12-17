@@ -1,10 +1,9 @@
 (() => {
-  const preview = new URLSearchParams(location.search).get('preview') === '1';
-  if (!preview) return;
+  // Temporary public demo mode: mock API only; no real account or server data is accessed.
 
   const banner = document.createElement('div');
   banner.id = 'taskflore-preview-banner';
-  banner.textContent = 'PREVIEW MODE · Sample workspace · No real AI jobs, files, meetings, or deployments are executed';
+  banner.textContent = 'PUBLIC DEMO MODE · Sample workspace · Login paused · No real AI jobs, files, meetings, or deployments are executed';
   Object.assign(banner.style, {
     position:'fixed', top:'0', left:'0', right:'0', zIndex:'99999',
     padding:'9px 14px', background:'#18264d', color:'#eaf2ff',
