@@ -1,1 +1,2 @@
 TaskFlore browser-only preview build
+Dedicated showcase Pages deployment trigger
