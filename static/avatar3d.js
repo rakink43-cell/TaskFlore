@@ -1,4 +1,6 @@
-let THREE;\ntry { THREE = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js'); }\ncatch (primaryError) { THREE = await import('https://unpkg.com/three@0.170.0/build/three.module.js?module'); }
+let THREE;
+try { THREE = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js'); }
+catch (primaryError) { THREE = await import('https://unpkg.com/three@0.170.0/build/three.module.js?module'); }
 
 const instances = new Map();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
