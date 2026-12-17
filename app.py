@@ -1370,8 +1370,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": f"Enter a task between 1 and {MAX_TASK_LENGTH:,} characters."}, 400); return
         repo_url = ""
         task_type = data.get("task_type", "auto")
-        if task_type not in {"auto", "general", "development", "research", "workflow"}:
-            self.send_json({"error": "Choose general, development, research, or workforce workflow task type."}, 400); return
+        if task_type not in {"auto", "general", "development", "research", "workflow", "manager_chat"}:
+            self.send_json({"error": "Choose general, development, research, workforce workflow, or manager chat task type."}, 400); return
         if task_type == "auto":
             task_type = "development" if data.get("repo_url") else classify(prompt)
             if task_type not in {"research", "development", "workflow"}:
@@ -1391,6 +1391,8 @@ class Handler(BaseHTTPRequestHandler):
             employee = "pm"
         elif task_type == "research":
             employee = "research"
+        elif task_type == "manager_chat":
+            employee = "pm"
         else:
             employee = classify(prompt)
         approval = is_sensitive(prompt) or task_type == "development"
@@ -1414,6 +1416,8 @@ class Handler(BaseHTTPRequestHandler):
                 log_event(db, task_id, "Repository workspace preparation requires your approval. No clone, file write, or test command runs before approval.", "warning")
             elif task_type == "workflow":
                 log_event(db, task_id, "Project Manager will create a bounded plan, delegate to the existing specialists, and require recorded review before completion.")
+            elif task_type == "manager_chat":
+                log_event(db, task_id, "Project Manager chat request is queued as durable work; a reply appears only after the configured model completes it.")
             elif task_type == "research":
                 log_event(db, task_id, "Research uses the public English Wikipedia API; supplied query text is sent to Wikipedia.")
             task = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()

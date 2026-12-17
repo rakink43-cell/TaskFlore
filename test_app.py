@@ -194,6 +194,14 @@ class ApiTest(unittest.TestCase):
         _, changed = self.call(f"/api/tasks/{task['id']}", "PATCH", {"action": "cancel"})
         self.assertEqual(changed["status"], "cancelled")
 
+    def test_manager_chat_is_persisted_and_always_routes_to_project_manager(self):
+        _, task = self.call("/api/tasks", "POST", {"prompt": "What work is waiting for my review?", "task_type": "manager_chat"})
+        self.assertEqual(task["task_type"], "manager_chat")
+        self.assertEqual(task["employee"], "pm")
+        self.assertEqual(task["status"], "queued")
+        self.assertIn("durable work", task["logs"][-1]["message"])
+        self.assertEqual(self.call("/api/tasks")[1][0]["id"], task["id"])
+
     def test_sensitive_request_waits_for_approval(self):
         _, task = self.call("/api/tasks", "POST", {"prompt": "Send a launch email to the customer list"})
         self.assertTrue(task["requires_approval"])

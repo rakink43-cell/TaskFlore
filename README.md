@@ -1,6 +1,6 @@
 # TaskFlore
 
-TaskFlore is a local-first AI-workforce application with a dependency-free responsive PWA, Python HTTP API, SQLite queue, one persistent worker, Ollama/OpenAI-compatible inference, approval-gated repository development, public-source research, and bounded Project Manager workflows across its five existing specialist profiles. No required Python or JavaScript package installs.
+TaskFlore is a local-first AI-workforce application with a dependency-free responsive PWA, cinematic Home and My Office workspaces, a queue-backed Project Manager chat, data-derived daily reports, agenda-driven bounded team workflows, Python HTTP API, SQLite queue, one persistent worker, Ollama/OpenAI-compatible inference, approval-gated repository development, and public-source research across its five existing specialist profiles. Manager replies require a reachable configured model; voice/audio conferencing is not connected. No required Python or JavaScript package installs.
 
 ## Run locally
 
@@ -74,7 +74,7 @@ Research queries both the fixed English Wikipedia API and the public arXiv Atom 
 
 - Public bootstrap/status: `GET /api/auth/status`, `POST /api/auth/setup` (first administrator only), `POST /api/auth/login`; authenticated `POST /api/auth/logout`.
 - Authenticated reads: `GET /api/health`, `/api/status`, `/api/tasks`, `/api/employees` (`/api/health` is liveness-only and public).
-- `POST /api/tasks` accepts `{"prompt":"...","task_type":"auto|general|development|research|workflow","repo_url":"https://github.com/owner/repo"}`. `workflow` accepts an optional public repository URL.
+- `POST /api/tasks` accepts `{"prompt":"...","task_type":"auto|general|development|research|workflow|manager_chat","repo_url":"https://github.com/owner/repo"}`. `manager_chat` records a direct Project Manager request in the persistent queue; a response appears only after real inference and review. `workflow` accepts an optional public repository URL and is used by Meeting Room planning agendas.
 - `POST /api/settings/provider` selects `ollama` or `openai-compatible` (requires a configured compatible base URL).
 - `POST /api/settings/model` accepts `{"model":"provider-model-id"}` and checks it against the active provider's `/models` or Ollama tags response.
 - `PATCH /api/tasks/{id}` accepts `{"action":"approve|apply|retry|cancel"}`.
